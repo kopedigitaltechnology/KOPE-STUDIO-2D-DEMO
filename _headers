@@ -1,0 +1,19 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  X-Frame-Options: DENY
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), hid=(), display-capture=(), interest-cohort=(), fullscreen=(self), clipboard-write=(self)
+  X-Permitted-Cross-Domain-Policies: none
+  Cache-Control: no-cache
+  Strict-Transport-Security: max-age=63072000; includeSubDomains
+
+/
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'sha512-OJYEc6hgVnEzkTtDhAUHlEW8CcAr0NkzAt+6cQJN5+9Uy513qJzC0Mwhj/7mc5elW0z/Ojae+X9sXWYqzJzeVw=='; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://cdn.jsdelivr.net https://github.com https://*.githubusercontent.com https://huggingface.co https://*.huggingface.co https://*.hf.co; worker-src 'self' blob:; manifest-src 'self'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types kope kope-inert; upgrade-insecure-requests
+
+/index.html
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'sha512-OJYEc6hgVnEzkTtDhAUHlEW8CcAr0NkzAt+6cQJN5+9Uy513qJzC0Mwhj/7mc5elW0z/Ojae+X9sXWYqzJzeVw=='; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://cdn.jsdelivr.net https://github.com https://*.githubusercontent.com https://huggingface.co https://*.huggingface.co https://*.hf.co; worker-src 'self' blob:; manifest-src 'self'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types kope kope-inert; upgrade-insecure-requests
+
+/js/engine/autorig/ai_worker.js
+  Content-Security-Policy: default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; connect-src 'self' blob: data: https://cdn.jsdelivr.net https://github.com https://*.githubusercontent.com https://huggingface.co https://*.huggingface.co https://*.hf.co; worker-src 'self' blob:

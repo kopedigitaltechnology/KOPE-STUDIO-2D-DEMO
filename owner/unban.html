@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<!-- halaman ini TIDAK boleh mengirim apa pun keluar: connect-src 'none' (menambah, bukan menggantikan, CSP dari server) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'none'; base-uri 'none'; form-action 'none'">
+<title>KOPE STUDIO — alat pemilik</title>
+<link rel="stylesheet" href="unban.css">
+</head>
+<body>
+<main>
+  <h1>Alat pemilik: token buka blokir</h1>
+  <p class="note">Hanya untuk pemilik aplikasi. Semua dihitung di peramban ini; tidak ada yang dikirim ke mana pun dan rahasia tidak disimpan. Jangan buka halaman ini di perangkat milik orang lain.</p>
+  <label for="secret">Rahasia penyegel (isi KOPE_SEAL_SECRET)</label>
+  <input id="secret" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+  <label class="inline"><input id="show" type="checkbox"> tampilkan rahasia</label>
+  <label for="code">Kode blokir dari pengguna</label>
+  <input id="code" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="KB-XXXX-XXXX-XXXX-XXXX-CC">
+  <details><summary>Lanjutan</summary>
+    <label for="iter">Iterasi PBKDF2 (biarkan 600000 kecuali build memakai angka lain)</label>
+    <input id="iter" type="number" inputmode="numeric" value="600000" min="1000" max="5000000">
+  </details>
+  <button id="go" type="button">Buat token buka</button>
+  <div id="status" role="status" class="info"></div>
+  <label for="out">Token</label>
+  <textarea id="out" readonly rows="4"></textarea>
+  <button id="copy" type="button" disabled>Salin token</button>
+</main>
+<script type="module" src="unban.js"></script>
+</body>
+</html>
