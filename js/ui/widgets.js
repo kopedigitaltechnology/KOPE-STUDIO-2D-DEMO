@@ -2,6 +2,11 @@
 import { h, clamp, round } from '../core/util.js';
 import { icon } from './icons.js';
 import { commit, touch } from '../core/app.js';
+import { bus } from '../core/bus.js';
+
+// ---------- preferensi tampilan (localStorage; hanya setelan UI, bukan isi proyek) ----------
+export const prefGet = (k, def = null) => { try { const v = localStorage.getItem('kope.pref.' + k); return v === null ? def : JSON.parse(v); } catch { return def; } };
+export const prefSet = (k, v) => { try { localStorage.setItem('kope.pref.' + k, JSON.stringify(v)); } catch { /* penuh / diblokir */ } };
 
 export const edit = (label, fn, final = true) => { fn(); if (final) commit(label); else touch(); };
 
@@ -62,7 +67,7 @@ export function section(title, children, { open = true, key } = {}) {
 export function form() { const fields = []; return { add(f) { fields.push(f); return f.el; }, sync() { for (const f of fields) f.sync?.(); }, fields }; }
 
 // ---------- dialog ----------
-export function dialog({ title, body, buttons = [{ label: 'Tutup' }], width = 420, onClose, cls = '' }) {
+export function dialog({ title, body, buttons = [{ label: 'Tutup' }], width = 420, onClose, cls = '', tut = '' }) {
   const back = h('div', { class: 'modal-back' });
   const close = () => { back.remove(); onClose?.(); };
   const box = h('div', { class: 'modal ' + cls, style: { maxWidth: width + 'px' }, role: 'dialog' },
@@ -72,6 +77,7 @@ export function dialog({ title, body, buttons = [{ label: 'Tutup' }], width = 42
   back.append(box); back.addEventListener('pointerdown', (e) => { if (e.target === back && !cls.includes('sticky')) close(); });
   back.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); e.stopPropagation(); });
   document.body.append(back); const f = box.querySelector('input,select,textarea,button.primary'); f?.focus?.();
+  if (tut) bus.emit('tutorial', tut);
   return { close, el: box };
 }
 export const alertBox = (msg, title = 'Informasi') => new Promise((res) => dialog({ title, body: h('p', { class: 'msg' }, msg), buttons: [{ label: 'OK', primary: true }], onClose: res }));

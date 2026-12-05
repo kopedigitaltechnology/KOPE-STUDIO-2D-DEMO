@@ -122,6 +122,8 @@ export async function restoreVersion(vid) {
 export function newProjectFresh(opts) {
   Assets.clear(); Rasters.clear(); persisted.clear(); setProject(newProject(opts)); App.projectDbId = null;
 }
+/** pakai objek proyek siap-pakai (mis. proyek tutorial bawaan) sebagai proyek aktif; belum tersimpan di IndexedDB sampai pengguna menyimpan */
+export function openBuiltProject(p) { Assets.clear(); Rasters.clear(); persisted.clear(); setProject(p); App.projectDbId = null; }
 
 // ---------- autosave & pemulihan ----------
 let asTimer = null;

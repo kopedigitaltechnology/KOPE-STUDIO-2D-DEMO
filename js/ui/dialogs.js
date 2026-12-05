@@ -15,7 +15,7 @@ import { pickFiles } from '../core/util.js';
 
 const row = (label, ...els) => h('div', { class: 'drow' }, h('label', {}, label), h('div', { class: 'dctl' }, ...els));
 const inp = (type, val, o = {}) => { const i = h('input', { type, value: val, ...o }); i.addEventListener('keydown', (e) => e.stopPropagation()); return i; };
-const FPS_LIST = [12, 24, 30, 60];
+const FPS_LIST = [12, 24, 30, 60, 90, 120];
 const when = (t) => new Date(t).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 
 // ---------- proyek baru ----------
@@ -47,7 +47,7 @@ export async function versionsDialog() {
   const pid = App.project.id; const vs = await listVersions(pid).catch(() => []);
   const body = h('div', { class: 'plist' }); if (!vs.length) body.append(h('p', { class: 'msg' }, 'Belum ada versi tersimpan. Setiap kali Simpan, satu versi dicatat (maks. 25).'));
   for (const v of vs) body.append(h('div', { class: 'pitem' }, h('div', { class: 'pinfo' }, h('b', {}, v.label || 'Versi'), h('small', {}, when(v.time))), h('button', { class: 'btn sm', onclick: async () => { if (!(await confirmBox('Pulihkan versi ini? Perubahan saat ini yang belum disimpan akan hilang.', 'Pulihkan versi', 'Pulihkan'))) return; await restoreVersion(v.vid); toast('Versi dipulihkan'); body.closest('.modal-back')?.remove(); } }, 'Pulihkan')));
-  dialog({ title: 'Riwayat versi', width: 460, body });
+  dialog({ title: 'Riwayat versi', width: 460, body, tut: 'dlg:versions' });
 }
 
 // ---------- pengaturan proyek / scene ----------
@@ -59,7 +59,7 @@ export function settingsDialog() {
   const c1 = inp('color', s.background.color), c2 = inp('color', s.background.color2 || '#8aa4ff'), ang = inp('number', s.background.angle ?? 90);
   const preset = h('select', {}, h('option', { value: '' }, 'Preset resolusi…'), RESOLUTIONS.map((r, i) => h('option', { value: i }, r.n))); preset.addEventListener('change', () => { if (preset.value !== '') { const r = RESOLUTIONS[preset.value]; w.value = r.w; hh.value = r.h; } });
   dialog({
-    title: 'Pengaturan proyek & scene', width: 480,
+    title: 'Pengaturan proyek & scene', width: 480, tut: 'dlg:settings',
     body: h('div', {}, row('Nama proyek', name), row('Pembuat', author), row('Nama scene', sname), row('Resolusi', preset), row('Lebar × tinggi', w, '×', hh), row('FPS', fps), row('Durasi scene (frame)', dur), row('Latar', bm), row('Warna 1 / 2', c1, c2), row('Sudut gradient', ang), h('p', { class: 'hint' }, 'Mengubah resolusi tidak menskalakan layer; sesuaikan posisi kamera bila perlu.')),
     buttons: [{ label: 'Batal' }, { label: 'Terapkan', primary: true, onClick: () => { p.meta.name = name.value || 'Proyek'; p.meta.author = author.value; s.name = sname.value || s.name; st.width = clamp(parseInt(w.value) || st.width, 16, 8192); st.height = clamp(parseInt(hh.value) || st.height, 16, 8192); st.fps = clamp(parseInt(fps.value) || st.fps, 1, 120); const d = Math.max(1, parseInt(dur.value) || s.duration); s.duration = d; s.range = [0, d - 1]; for (const a of s.actions) if (a.length < d) a.length = d; s.background = { mode: bm.value, color: c1.value, color2: c2.value, angle: parseFloat(ang.value) || 0 }; if (App.frame >= d) App.frame = d - 1; commit('Pengaturan proyek'); bus.emit('frame', App.frame); bus.emit('settings'); setTimeout(() => bus.emit('project:replaced'), 0); } }],
   });
@@ -76,7 +76,7 @@ export async function partsDialog() {
   const analyze = async () => { info.textContent = 'Menganalisis…'; an = await runComponents(id, { thr: +thr.value, minArea: +minA.value, grow: +grow.value }); picked.clear(); for (const c of an.comps) picked.add(c.id); list.replaceChildren(); an.comps.forEach((c, i) => { const cb = h('input', { type: 'checkbox', checked: true }); cb.addEventListener('change', () => { cb.checked ? picked.add(c.id) : picked.delete(c.id); draw(); }); const r = h('label', { class: 'part' }, cb, h('span', { style: { color: COL[i % COL.length] } }, `#${i + 1}`), h('small', {}, `${c.w}×${c.h}px`)); r.addEventListener('pointerenter', () => { hot = c.id; draw(); }); list.append(r); }); info.textContent = `${an.comps.length} bagian terdeteksi (berdasarkan area tidak transparan yang terhubung). Tidak memakai AI — hanya analisis piksel.`; draw(); };
   for (const e of [thr, minA, grow]) e.addEventListener('change', analyze);
   const d = dialog({
-    title: 'Deteksi bagian otomatis', width: 560, cls: 'tall',
+    title: 'Deteksi bagian otomatis', width: 560, cls: 'tall', tut: 'dlg:parts',
     body: h('div', {}, h('div', { class: 'parts' }, prev, list), row('Ambang alpha', thr), row('Area minimum', minA), row('Gabungkan jarak (px)', grow), row('Hapus dari sumber', rm), info),
     buttons: [{ label: 'Tutup' }, { label: 'Pisahkan yang dipilih', primary: true, onClick: async () => { if (!an || !picked.size) { toast('Tidak ada bagian terpilih'); return false; } const r = await splitComponents(l, src, an, [...picked]); const c = containerArray(sc(), l.id); let idx = c ? c.arr.indexOf(l.id) + 1 : null; for (const nl of r.created) { addLayer(sc(), nl, { into: c?.cont || null, index: idx }); if (idx != null) idx++; } if (rm.checked) { rasterize(l); const cv = Rasters.get(l.id), g = cv.getContext('2d'), im = g.getImageData(0, 0, cv.width, cv.height); for (let i = 0; i < an.labels.length; i++) if (picked.has(an.labels[i])) im.data[i * 4 + 3] = 0; g.putImageData(im, 0, 0); } select(r.created.map((q) => q.id)); commit('Pisahkan bagian'); toast(`${r.created.length} layer bagian dibuat`); } }],
   });
@@ -116,7 +116,7 @@ export async function exportDialog() {
     try { const r = await renderPreview(o, (v) => setProg(v, 'Render pratinjau'), ac.signal); prog.style.display = 'none'; const cv = h('canvas', { class: 'prev-canvas' }); const g = cv.getContext('2d'); cv.width = r.frames[0].width; cv.height = r.frames[0].height; let i = 0, run = true; const tk = () => { if (!run || !cv.isConnected) return; g.drawImage(r.frames[i % r.frames.length], 0, 0); i++; setTimeout(tk, 1000 / r.fps); }; tk(); dialog({ title: `Pratinjau (${r.frames.length} frame, ${r.fps} fps)`, width: 520, body: cv, onClose: () => { run = false; } }); } catch (e) { prog.style.display = 'none'; toast('Pratinjau gagal: ' + e.message); }
   };
   let exBtn; const dlg = dialog({
-    title: 'Ekspor', width: 520, cls: 'tall sticky', body: h('div', {}, row('Format', fmt), capNote, rows.scope, rows.res, rows.fps, rows.range, rows.br, rows.q, rows.tr, rows.mb, rows.seq, rows.cols, prog, out),
+    title: 'Ekspor', width: 520, cls: 'tall sticky', tut: 'dlg:export', body: h('div', {}, row('Format', fmt), capNote, rows.scope, rows.res, rows.fps, rows.range, rows.br, rows.q, rows.tr, rows.mb, rows.seq, rows.cols, prog, out),
     buttons: [{ label: 'Pratinjau', onClick: () => { doPreview(); return false; } }, { label: 'Tutup', onClick: () => { abort?.abort(); } }, { label: 'Ekspor', primary: true, onClick: () => { doExport(exBtn); return false; } }], onClose: () => abort?.abort(),
   });
   exBtn = dlg.el.querySelector('.modal-foot .primary');

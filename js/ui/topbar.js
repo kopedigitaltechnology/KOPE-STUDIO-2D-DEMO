@@ -32,7 +32,10 @@ export function initTopbar(el) {
   const saveB = h('button', { class: 'ibtn', type: 'button', tip: 'Simpan (Ctrl+S)', onclick: () => run('file.save') }, icon('save', 17), dots);
   const expB = h('button', { class: 'btn sm primary', type: 'button', onclick: () => run('file.export') }, 'Ekspor');
   const fsB = h('button', { class: 'ibtn', type: 'button', tip: 'Layar penuh (F)', onclick: () => toggleFullscreen() }, icon('fullscreen', 17));
-  el.append(logo, burger, menus, pname, h('div', { class: 'spacer' }), ws, h('div', { class: 'spacer' }), modeSeg, undoB, redoB, dockB('left', 'Dock kiri'), dockB('bottom', 'Dock bawah (timeline)'), dockB('right', 'Dock kanan'), saveB, expB, fsB);
+  const homeB = h('button', { class: 'ibtn', type: 'button', 'data-act': 'home', tip: 'Beranda (projek baru, tutorial, privasi)', 'aria-label': 'Beranda', onclick: () => bus.emit('home:open') }, icon('home', 17));
+  const helpB = h('button', { class: 'ibtn', type: 'button', 'data-act': 'guide', tip: 'Panduan fitur yang sedang dipakai', 'aria-label': 'Panduan', onclick: () => bus.emit('guide:open') }, icon('help', 17));
+  const gearB = h('button', { class: 'ibtn', type: 'button', 'data-act': 'settings', tip: 'Pengaturan', 'aria-label': 'Pengaturan', onclick: () => bus.emit('settings:open') }, icon('gear', 17));
+  el.append(homeB, logo, burger, menus, pname, h('div', { class: 'spacer' }), ws, h('div', { class: 'spacer' }), modeSeg, undoB, redoB, dockB('left', 'Dock kiri'), dockB('bottom', 'Dock bawah (timeline)'), dockB('right', 'Dock kanan'), saveB, expB, helpB, gearB, fsB);
   const sync = () => {
     pname.textContent = App.project.meta.name; document.title = `${App.dirty ? '• ' : ''}${App.project.meta.name} — KOPE STUDIO`;
     for (const b of ws.children) b.classList.toggle('on', b.dataset.ws === (window.__kopeWs || ''));

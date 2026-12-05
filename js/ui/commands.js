@@ -174,7 +174,7 @@ export function initShortcuts() {
   byKey['Ctrl+Shift+Z'] = CMD['edit.redo']; byKey['Backspace'] = CMD['edit.delete']; byKey['Ctrl+Shift+G'] = CMD['edit.ungroup']; byKey['Ctrl+Shift+S'] = CMD['file.saveAs'];
   document.addEventListener('keydown', (e) => {
     const t = e.target; if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) { if (!(e.key === 'Escape')) return; }
-    if (document.querySelector('.modal-back')) return;
+    if (document.querySelector('.modal-back, #home.show')) return;
     const tool = Tools[App.tool]; if (tool?.onKey?.(e)) { e.preventDefault(); return; }
     // alt+panah = geser layer
     if (e.altKey && e.key.startsWith('Arrow') && App.sel.layers.length) { e.preventDefault(); const d = e.shiftKey ? 10 : 1; const dx = e.key === 'ArrowLeft' ? -d : e.key === 'ArrowRight' ? d : 0, dy = e.key === 'ArrowUp' ? -d : e.key === 'ArrowDown' ? d : 0; import('./edit.js').then(({ setP, pv }) => { for (const l of selLayers()) { setP(`${l.id}.x`, pv(l, 'x') + dx); setP(`${l.id}.y`, pv(l, 'y') + dy); } commit('Geser layer'); }); return; }

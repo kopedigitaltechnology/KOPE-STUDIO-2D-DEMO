@@ -41,6 +41,9 @@ import * as Edit from './ui/edit.js';
 import * as Playback from './ui/playback.js';
 import * as Model from './core/model.js';
 import * as App_ from './core/app.js';
+import { Home, } from './ui/home.js';
+import { Tutorial, initTutorial } from './ui/tutorial.js';
+import { prefGet } from './ui/widgets.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -81,6 +84,8 @@ async function boot() {
   ARStage.buildStage(centerEl()); bus.on('workspace', (k) => { ARStage.showStage(k === 'autorig'); if (k === 'autorig' && isCompact()) showPanel('ar_main'); /* ponsel: panel utama langsung terbuka */ });
   initShortcuts();
   initStatus($('statusbar'));
+  initTutorial(); Home.configure({ run, goWorkspace });
+  bus.on('home:open', () => { Home.show(); }); bus.on('settings:open', () => Home.appSettingsDialog()); bus.on('guide:open', () => Tutorial.openContextGuide());
   goWorkspace(layout.ws || 'animate');
   resetHistory(); bus.emit('project:replaced'); setTimeout(fit, 50); setTimeout(fit, 400);
 
@@ -94,16 +99,19 @@ async function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) autosaveNow().catch(() => {}); });
   document.addEventListener('fullscreenchange', () => bus.emit('resize')); window.addEventListener('orientationchange', () => setTimeout(() => bus.emit('resize'), 250));
 
-  // pemulihan autosave
-  try {
-    const rec = await checkRecovery();
-    if (rec && await confirmBox(`Ditemukan autosave "${rec.name}" (${new Date(rec.time).toLocaleString('id-ID')}) yang lebih baru dari yang tersimpan. Pulihkan sekarang?`, 'Pulihkan proyek')) { const p = await recoverAutosave(); if (p) { bus.emit('project:replaced'); toast('Proyek dipulihkan dari autosave'); } }
-    else if (rec) await discardAutosave();
-  } catch (e) { console.warn('pemulihan', e); }
+  // beranda (bawaan tampil) — pemulihan autosave ditangani beranda; bila beranda dimatikan di Pengaturan, pakai dialog konfirmasi seperti sebelumnya
+  const showHome = prefGet('home.show', true) !== false;
+  if (!showHome) {
+    try {
+      const rec = await checkRecovery();
+      if (rec && await confirmBox(`Ditemukan autosave "${rec.name}" (${new Date(rec.time).toLocaleString('id-ID')}) yang lebih baru dari yang tersimpan. Pulihkan sekarang?`, 'Pulihkan proyek')) { const p = await recoverAutosave(); if (p) { bus.emit('project:replaced'); toast('Proyek dipulihkan dari autosave'); } }
+      else if (rec) await discardAutosave();
+    } catch (e) { console.warn('pemulihan', e); }
+  }
   startAutosave(20000);
   window.__kopeReady = true; $('boot')?.remove(); Sec.start();
-  if (!App.project.scenes[0].root.length) toast('Selamat datang! File → Impor gambar/PSD/SVG, atau gambar langsung dengan tool Kuas (B).');
+  if (showHome) await Home.show(); else { Tutorial.arm(true); if (!App.project.scenes[0].root.length) toast('Selamat datang! Buka ⌂ Beranda untuk projek baru atau tutorial, atau gambar langsung dengan tool Kuas (B).'); }
 }
 
-Object.assign(window.__kope, { ProjectMod, App, sc, bus, CMD, run, Tools, Engine, Render, Exporters, Layers, Rig, Mesh, Edit, Playback, Model, AppMod: App_, importFiles, setProject, setFrame, setTool, select, goWorkspace, layout, TL, GRAPH, ARCtx, ARStage, ARApply, Version: { APP_VERSION, BUILD }, Security: Sec });
+Object.assign(window.__kope, { ProjectMod, App, sc, bus, CMD, run, Tools, Engine, Render, Exporters, Layers, Rig, Mesh, Edit, Playback, Model, AppMod: App_, importFiles, setProject, setFrame, setTool, select, goWorkspace, layout, TL, GRAPH, ARCtx, ARStage, ARApply, Version: { APP_VERSION, BUILD }, Security: Sec, Home, Tutorial });
 boot().catch((e) => { console.error(e); const b = $('boot'); if (b) { const c = document.createElement('div'); c.className = 'boot-card err'; const t = document.createElement('b'); t.textContent = 'Gagal memulai'; const m = document.createElement('span'); m.textContent = String(e.message || e); c.append(t, m); b.replaceChildren(c); } });

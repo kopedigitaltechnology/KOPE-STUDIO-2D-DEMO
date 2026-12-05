@@ -96,7 +96,7 @@ export function render() {
   bus.emit('resize');
 }
 export function showPanel(id) {
-  for (const d of ['left', 'right', 'bottom']) if (L.docks[d].includes(id)) { L.active[d] = id; L.hidden[d] = false; if (compact && d !== 'bottom') { const o = d === 'left' ? 'right' : 'left'; L.hidden[o] = true; } render(); save(); return true; }
+  for (const d of ['left', 'right', 'bottom']) if (L.docks[d].includes(id)) { L.active[d] = id; L.hidden[d] = false; if (compact && d !== 'bottom') { const o = d === 'left' ? 'right' : 'left'; L.hidden[o] = true; } render(); save(); bus.emit('panel:open', id); return true; }
   return false;
 }
 export function toggleDock(d, v) { L.hidden[d] = v === undefined ? !L.hidden[d] : !v ? true : false; if (compact && !L.hidden[d] && d !== 'bottom') L.hidden[d === 'left' ? 'right' : 'left'] = true; layoutSizes(); save(); bus.emit('resize'); }
@@ -138,7 +138,7 @@ function tabDrag(tab, id) {
   const end = (e) => {
     if (!st) return; ghost?.remove(); for (const d of ['left', 'right', 'bottom']) els[d].classList.remove('drop');
     if (st.moved) { const t = dockAt(e.clientX, e.clientY); if (t && t !== st.dock) moveTab(id, t); }
-    else { const d = st.dock; L.active[d] = id; render(); save(); }
+    else { const d = st.dock; L.active[d] = id; render(); save(); bus.emit('panel:open', id); }
     st = null;
   };
   tab.addEventListener('pointerup', end); tab.addEventListener('pointercancel', () => { ghost?.remove(); st = null; });
