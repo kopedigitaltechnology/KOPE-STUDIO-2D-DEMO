@@ -13,6 +13,7 @@ import { TUT, GROUPS, guideIndex } from './tutorial_content.js';
 export const TUT_MODES = [['sekali', 'Sekali per fitur (disarankan)'], ['selalu', 'Setiap kali fitur dibuka'], ['mati', 'Mati']];
 const groupLabel = (key) => (GROUPS.find(([g]) => key.startsWith(g + ':')) || [, 'Panduan'])[1];
 
+let blocker = null; // fungsi: true → kartu otomatis ditahan (mis. saat tur berlangkah aktif)
 let card = null, cur = null, queue = [], armed = false, suppressUntil = 0, lastKey = '', lastAt = 0, lastMode = null;
 
 export const getMode = () => { const m = prefGet('tut.mode', 'sekali'); return TUT_MODES.some(([k]) => k === m) ? m : 'sekali'; };
@@ -24,6 +25,7 @@ export const seenCount = () => seenSet().size;
 export const arm = (on = true) => { armed = on; if (!on) { queue = []; closeCard(); } };
 export const isArmed = () => armed;
 export const isOpen = () => !!card;
+export const setBlocker = (fn) => { blocker = fn; if (fn?.()) { queue = []; closeCard(); } };
 
 /** isi kartu (dipakai juga oleh daftar panduan) */
 export function guideBody(key) {
@@ -53,6 +55,7 @@ function showNext() {
 export function request(key, { force = false } = {}) {
   if (!TUT[key]) return false;
   if (!force) {
+    if (blocker?.()) return false;
     if (!armed || getMode() === 'mati') return false;
     if (getMode() === 'sekali' && seenSet().has(key)) return false;
     if (Date.now() < suppressUntil && (key.startsWith('tool:') || key.startsWith('mode:'))) return false; // pindah workspace mengganti alat/mode otomatis: cukup panduan workspace-nya
@@ -77,8 +80,11 @@ export function openGuide(startKey = '') {
     for (const k of keys) list.append(h('button', { class: 'guide-item', type: 'button', 'data-k': k, onclick: () => show(k) }, TUT[k].t));
   }
   const first = TUT[startKey] ? startKey : 'quick:alur'; show(first);
-  const body = h('div', { class: 'guide' }, h('div', { class: 'guide-top' }, h('span', {}, 'Tampilan otomatis:'), modeSelect()), h('div', { class: 'guide-cols' }, list, detail));
-  return dialog({ title: 'Panduan fitur', width: 760, cls: 'tall', body, buttons: [{ label: 'Tampilkan semua panduan lagi', onClick: () => { resetSeen(); return false; } }, { label: 'Tutup', primary: true }] });
+  let dlg = null;
+  const tours = h('button', { class: 'btn sm primary', type: 'button', 'data-act': 'tours', onclick: () => { dlg?.close(); bus.emit('tours:open'); } }, 'Tutorial langkah demi langkah');
+  const body = h('div', { class: 'guide' }, h('div', { class: 'guide-top' }, h('span', {}, 'Tampilan otomatis:'), modeSelect(), h('span', { class: 'spacer' }), tours), h('div', { class: 'guide-cols' }, list, detail));
+  dlg = dialog({ title: 'Panduan fitur', width: 760, cls: 'tall', body, buttons: [{ label: 'Tampilkan semua panduan lagi', onClick: () => { resetSeen(); return false; } }, { label: 'Tutup', primary: true }] });
+  return dlg;
 }
 
 /** panduan konteks saat ini: workspace aktif + alat aktif (tombol "?") */
@@ -97,4 +103,4 @@ export function initTutorial() {
   lastMode = App.rigMode === 'setup' ? 'setup' : 'pose';
 }
 
-export const Tutorial = { request, arm, isArmed, isOpen, getMode, setMode, resetSeen, seenCount, openGuide, openContextGuide, guideBody, modeSelect };
+export const Tutorial = { setBlocker, request, arm, isArmed, isOpen, getMode, setMode, resetSeen, seenCount, openGuide, openContextGuide, guideBody, modeSelect };

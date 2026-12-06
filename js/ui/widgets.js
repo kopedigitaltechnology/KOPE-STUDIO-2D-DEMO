@@ -94,12 +94,23 @@ export function toast(msg, kind = 'info', ms = 3200) {
 // ---------- context menu ----------
 let cm = null;
 export function closeMenu() { cm?.remove(); cm = null; }
+/** letakkan submenu di kanan baris induk; bila tak muat → di kiri; bila keduanya tak muat (layar ponsel) → ditumpuk tepat di bawah baris induk dalam layar */
+function placeSub(row, sm) {
+  const rr = row.getBoundingClientRect(), w = sm.offsetWidth, vw = innerWidth, vh = innerHeight; let top = -4;
+  sm.style.right = 'auto';
+  if (rr.right + w + 4 <= vw) sm.style.left = '100%';
+  else if (rr.left - w - 4 >= 0) { sm.style.left = 'auto'; sm.style.right = '100%'; }
+  else { sm.style.left = Math.round(Math.max(4, Math.min(rr.left + 18, vw - w - 4)) - rr.left) + 'px'; top = Math.round(rr.height - 2); }
+  sm.style.top = top + 'px';
+  const b = sm.getBoundingClientRect(); if (b.bottom > vh - 4) sm.style.top = Math.round(top - (b.bottom - vh + 4)) + 'px';
+  const b2 = sm.getBoundingClientRect(); if (b2.top < 4) sm.style.top = Math.round(parseFloat(sm.style.top) + (4 - b2.top)) + 'px';
+}
 export function contextMenu(x, y, items, onClose) {
   closeMenu();
   const build = (list) => h('div', { class: 'cmenu' }, list.map((it) => {
     if (it.sep) return h('div', { class: 'cm-sep' });
     const row = h('div', { class: 'cm-item' + (it.disabled ? ' disabled' : '') + (it.checked ? ' checked' : ''), onclick: (e) => { e.stopPropagation(); if (it.disabled || it.sub) return; closeMenu(); it.run?.(); } }, it.icon ? icon(it.icon, 15) : h('span', { class: 'ic-sp' }), h('span', { class: 'cm-l' }, it.label), it.key ? h('span', { class: 'cm-k' }, it.key) : null, it.sub ? icon('right', 12) : null);
-    if (it.sub) { let sm = null; const open = () => { sm?.remove(); sm = build(it.sub); sm.classList.add('subm'); row.append(sm); const r = row.getBoundingClientRect(); sm.style.left = '100%'; sm.style.top = '-4px'; if (r.right + 200 > innerWidth) { sm.style.left = 'auto'; sm.style.right = '100%'; } }; row.addEventListener('pointerenter', open); row.addEventListener('click', (e) => { e.stopPropagation(); open(); }); }
+    if (it.sub) { let sm = null; const open = () => { sm?.remove(); sm = build(it.sub); sm.classList.add('subm'); row.append(sm); placeSub(row, sm); }; row.addEventListener('pointerenter', open); row.addEventListener('click', (e) => { e.stopPropagation(); open(); }); }
     return row;
   }));
   cm = build(items); cm.style.left = '0px'; cm.style.top = '0px'; document.body.append(cm);

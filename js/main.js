@@ -23,7 +23,7 @@ import { recordError } from './core/diagnostics.js';
 import { download, slug } from './core/util.js';
 import { TL } from './ui/timeline.js';
 import { GRAPH } from './ui/graph.js';
-import { initDocks, centerEl, layout, showPanel, isCompact } from './ui/dock.js';
+import { initDocks, centerEl, layout, showPanel, isCompact, dockHidden, toggleDock } from './ui/dock.js';
 import { initToolbar } from './ui/toolbar.js';
 import { initShortcuts, CMD, run } from './ui/commands.js';
 import { initTooltips, toast, confirmBox, alertBox } from './ui/widgets.js';
@@ -43,6 +43,8 @@ import * as Model from './core/model.js';
 import * as App_ from './core/app.js';
 import { Home, } from './ui/home.js';
 import { Tutorial, initTutorial } from './ui/tutorial.js';
+import * as Tour from './ui/tour.js';
+import { setMode as setRigMode } from './ui/tools_rig.js';
 import { prefGet } from './ui/widgets.js';
 
 const $ = (id) => document.getElementById(id);
@@ -85,7 +87,8 @@ async function boot() {
   initShortcuts();
   initStatus($('statusbar'));
   initTutorial(); Home.configure({ run, goWorkspace });
-  bus.on('home:open', () => { Home.show(); }); bus.on('settings:open', () => Home.appSettingsDialog()); bus.on('guide:open', () => Tutorial.openContextGuide());
+  Tour.configure({ goWorkspace, showPanel, showDock: (d) => { if (dockHidden(d)) toggleDock(d, true); }, hideOverlays: () => { if (isCompact()) for (const d of ['left', 'right']) if (!dockHidden(d)) toggleDock(d, false); }, setMode: setRigMode }); Tutorial.setBlocker(() => Tour.isActive()); // tur berlangkah menahan kartu panduan otomatis selama berjalan
+  bus.on('home:open', () => { Home.show(); }); bus.on('settings:open', () => Home.appSettingsDialog()); bus.on('guide:open', () => Tutorial.openContextGuide()); bus.on('tours:open', () => Home.toursDialog());
   goWorkspace(layout.ws || 'animate');
   resetHistory(); bus.emit('project:replaced'); setTimeout(fit, 50); setTimeout(fit, 400);
 
@@ -96,7 +99,7 @@ async function boot() {
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   document.addEventListener('contextmenu', (e) => { if (!/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) e.preventDefault(); });
   window.addEventListener('error', (e) => reportError(e.message)); window.addEventListener('unhandledrejection', (e) => reportError(e.reason?.message || String(e.reason)));
-  document.addEventListener('visibilitychange', () => { if (document.hidden) autosaveNow().catch(() => {}); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) autosaveNow().catch(() => {}); }); window.addEventListener('pagehide', () => { autosaveNow().catch(() => {}); });
   document.addEventListener('fullscreenchange', () => bus.emit('resize')); window.addEventListener('orientationchange', () => setTimeout(() => bus.emit('resize'), 250));
 
   // beranda (bawaan tampil) — pemulihan autosave ditangani beranda; bila beranda dimatikan di Pengaturan, pakai dialog konfirmasi seperti sebelumnya
@@ -110,8 +113,8 @@ async function boot() {
   }
   startAutosave(20000);
   window.__kopeReady = true; $('boot')?.remove(); Sec.start();
-  if (showHome) await Home.show(); else { Tutorial.arm(true); if (!App.project.scenes[0].root.length) toast('Selamat datang! Buka ⌂ Beranda untuk projek baru atau tutorial, atau gambar langsung dengan tool Kuas (B).'); }
+  if (showHome) await Home.show(); else { Home.enter(); Tutorial.arm(true); if (!App.project.scenes[0].root.length) toast('Selamat datang! Buka ⌂ Beranda untuk projek baru atau tutorial, atau gambar langsung dengan tool Kuas (B).'); }
 }
 
-Object.assign(window.__kope, { ProjectMod, App, sc, bus, CMD, run, Tools, Engine, Render, Exporters, Layers, Rig, Mesh, Edit, Playback, Model, AppMod: App_, importFiles, setProject, setFrame, setTool, select, goWorkspace, layout, TL, GRAPH, ARCtx, ARStage, ARApply, Version: { APP_VERSION, BUILD }, Security: Sec, Home, Tutorial });
+Object.assign(window.__kope, { ProjectMod, App, sc, bus, CMD, run, Tools, Engine, Render, Exporters, Layers, Rig, Mesh, Edit, Playback, Model, AppMod: App_, importFiles, setProject, setFrame, setTool, select, goWorkspace, layout, TL, GRAPH, ARCtx, ARStage, ARApply, Version: { APP_VERSION, BUILD }, Security: Sec, Home, Tutorial, Tour });
 boot().catch((e) => { console.error(e); const b = $('boot'); if (b) { const c = document.createElement('div'); c.className = 'boot-card err'; const t = document.createElement('b'); t.textContent = 'Gagal memulai'; const m = document.createElement('span'); m.textContent = String(e.message || e); c.append(t, m); b.replaceChildren(c); } });

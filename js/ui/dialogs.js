@@ -5,13 +5,14 @@ import { bus } from '../core/bus.js';
 import { RESOLUTIONS, isBitmapKind } from '../core/model.js';
 import { dialog, toast, confirmBox, alertBox } from './widgets.js';
 import { icon } from './icons.js';
-import { listProjects, openProject, deleteProject, listVersions, restoreVersion, newProjectFresh, importProjectFile } from '../engine/project.js';
+import { listProjects, openProject, deleteProject, listVersions, restoreVersion, importProjectFile } from '../engine/project.js';
 import { runComponents, splitComponents } from '../engine/importers.js';
 import { toCanvas } from '../engine/drawing.js';
 import { addLayer, containerArray } from '../engine/layers.js';
 import { FORMATS, capabilities, runExport, renderPreview } from '../engine/exporters.js';
 import { rasterize } from './tools_basic.js';
 import { pickFiles } from '../core/util.js';
+import { newProjectDialog as homeNewProject } from './home.js';
 
 const row = (label, ...els) => h('div', { class: 'drow' }, h('label', {}, label), h('div', { class: 'dctl' }, ...els));
 const inp = (type, val, o = {}) => { const i = h('input', { type, value: val, ...o }); i.addEventListener('keydown', (e) => e.stopPropagation()); return i; };
@@ -19,16 +20,7 @@ const FPS_LIST = [12, 24, 30, 60, 90, 120];
 const when = (t) => new Date(t).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 
 // ---------- proyek baru ----------
-export async function newProjectDialog() {
-  if (App.dirty && !(await confirmBox('Ada perubahan yang belum disimpan. Buat proyek baru dan buang perubahan?', 'Proyek baru', 'Buat baru'))) return;
-  const name = inp('text', 'Proyek Baru', { class: 'wide' }); const res = h('select', {}, RESOLUTIONS.map((r, i) => h('option', { value: i }, r.n)), h('option', { value: 'c' }, 'Kustom…'));
-  const w = inp('number', 1920, { min: 16, max: 8192 }), hh = inp('number', 1080, { min: 16, max: 8192 }); res.value = 0; const cust = h('div', { class: 'dctl2', style: { display: 'none' } }, w, '×', hh);
-  const fps = h('select', {}, FPS_LIST.map((f) => h('option', { value: f }, f + ' fps')), h('option', { value: 'c' }, 'Kustom…')); fps.value = 24; const cf = inp('number', 24, { min: 1, max: 120, style: 'display:none;width:70px' });
-  const dur = inp('number', 5, { min: 1, max: 600, step: 0.5 });
-  res.addEventListener('change', () => { cust.style.display = res.value === 'c' ? '' : 'none'; if (res.value !== 'c') { const r = RESOLUTIONS[res.value]; w.value = r.w; hh.value = r.h; } }); res.dispatchEvent(new Event('change'));
-  fps.addEventListener('change', () => { cf.style.display = fps.value === 'c' ? '' : 'none'; });
-  dialog({ title: 'Proyek baru', width: 460, body: h('div', {}, row('Nama', name), row('Resolusi', res, cust), row('FPS', fps, cf), row('Durasi (detik)', dur)), buttons: [{ label: 'Batal' }, { label: 'Buat', primary: true, onClick: () => { const f = fps.value === 'c' ? clamp(parseInt(cf.value) || 24, 1, 120) : parseInt(fps.value); newProjectFresh({ name: name.value || 'Proyek', width: clamp(parseInt(w.value) || 1280, 16, 8192), height: clamp(parseInt(hh.value) || 720, 16, 8192), fps: f, duration: Math.max(1, Math.round((parseFloat(dur.value) || 5) * f)) }); toast('Proyek baru dibuat'); } }] });
-}
+export function newProjectDialog() { return homeNewProject(); } // formulir yang sama dengan ikon + di Beranda; projek langsung tersimpan & masuk daftar
 
 // ---------- buka proyek ----------
 export async function openProjectDialog() {

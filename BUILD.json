@@ -1,10 +1,10 @@
 {
   "name": "kope-studio-2d",
-  "version": "0.11.0",
-  "commit": "01e703c",
-  "date": "2026-12-05T08:33:19.088Z",
+  "version": "0.12.0",
+  "commit": "48aaf87",
+  "date": "2026-12-06T10:25:01.055Z",
   "csp": "enforce",
   "signed": true,
-  "kid": "478_Kz0c",
+  "kid": "i8ngkHJJ",
   "worker": true
 }

@@ -1,6 +1,6 @@
 /**
- * KOPE STUDIO - home.js : Beranda (layar awal sebelum masuk editor), dialog Privasi & kebijakan, dialog Pengaturan (⚙).
- * Tanpa jaringan: proyek dibuat/dibuka dari IndexedDB atau dibangun lokal (proyek tutorial). Satu-satunya tautan keluar
+ * KOPE STUDIO - home.js : Beranda (daftar projek tersimpan otomatis + ikon "+" projek baru + kartu Belajar), dialog Privasi & kebijakan, dialog Pengaturan (⚙).
+ * Tanpa jaringan: projek dibuat/dibuka dari IndexedDB atau dibangun lokal (projek contoh). Satu-satunya tautan keluar
  * adalah tautan navigasi "Pengembang" (tab baru, noopener) — bukan koneksi data.
  */
 import { h, pickFiles } from '../core/util.js';
@@ -8,9 +8,11 @@ import { App } from '../core/app.js';
 import { bus } from '../core/bus.js';
 import { APP_VERSION } from '../core/version.js';
 import { icon } from './icons.js';
-import { dialog, toast, confirmBox, alertBox, prefGet, prefSet } from './widgets.js';
+import { dialog, toast, confirmBox, alertBox, promptBox, contextMenu, prefGet, prefSet } from './widgets.js';
 import { Tutorial, openGuide } from './tutorial.js';
-import { listProjects, openProject, deleteProject, newProjectFresh, importProjectFile, openBuiltProject, checkRecovery, recoverAutosave, discardAutosave } from '../engine/project.js';
+import * as Tour from './tour.js';
+import { LESSONS, REF_LESSONS, PATH, lessonById, PRACTICE, isPractice, uniqueName } from './tour_content.js';
+import { listProjectsLite, openProject, deleteProject, createProject as saveNewProject, saveProject, flushProject, renameProject, duplicateProject, isListed, newProjectFresh, importProjectFile, openBuiltProject, checkRecovery, recoverAutosave, discardAutosave } from '../engine/project.js';
 
 export const DEV_NAME = 'kopedigitaltechnology.my.id';
 export const DEV_URL = 'https://kopedigitaltechnology.my.id'; // tautan NAVIGASI saja (lihat NAV_ONLY di tools/audit.mjs); bukan koneksi data, tidak ada di CSP connect-src
@@ -70,7 +72,7 @@ export function appSettingsDialog() {
   const homeChk = h('input', { type: 'checkbox' }); homeChk.checked = prefGet('home.show', true) !== false; homeChk.addEventListener('change', () => prefSet('home.show', homeChk.checked));
   const seen = h('small', {}, `${Tutorial.seenCount()} panduan sudah dibaca`);
   const body = h('div', { class: 'settings' },
-    sec('Tutorial', row('Tampilan panduan', Tutorial.modeSelect()), row('Riwayat', h('button', { class: 'btn sm', type: 'button', onclick: () => { Tutorial.resetSeen(); seen.textContent = '0 panduan sudah dibaca'; toast('Semua panduan akan tampil lagi'); } }, 'Tampilkan ulang semua panduan'), seen), row('Panduan', h('button', { class: 'btn sm', type: 'button', onclick: () => openGuide() }, 'Buka daftar panduan fitur'))),
+    sec('Tutorial', row('Tampilan panduan', Tutorial.modeSelect()), row('Riwayat', h('button', { class: 'btn sm', type: 'button', onclick: () => { Tutorial.resetSeen(); seen.textContent = '0 panduan sudah dibaca'; toast('Semua panduan akan tampil lagi'); } }, 'Tampilkan ulang semua panduan'), seen), row('Tutorial berlangkah', h('button', { class: 'btn sm', type: 'button', 'data-act': 'tours', onclick: () => toursDialog() }, 'Buka daftar pelajaran')), row('Panduan', h('button', { class: 'btn sm', type: 'button', onclick: () => openGuide() }, 'Buka daftar panduan fitur'))),
     sec('Beranda', row('Saat aplikasi dibuka', h('label', { class: 'chk' }, homeChk, 'Tampilkan beranda'))),
     sec('Privasi & data', row('Kebijakan', h('button', { class: 'btn sm', type: 'button', onclick: () => privacyDialog() }, 'Privasi & kebijakan')), row('Data lokal', h('button', { class: 'btn sm danger', type: 'button', onclick: () => cfg.run('help.wipe') }, 'Hapus semua data lokal…'))),
     sec('Aplikasi', row('Bantuan', h('button', { class: 'btn sm', type: 'button', onclick: () => cfg.run('help.keys') }, 'Pintasan keyboard'), h('button', { class: 'btn sm', type: 'button', onclick: () => cfg.run('help.about') }, 'Tentang'), h('button', { class: 'btn sm', type: 'button', onclick: () => cfg.run('help.diag') }, 'Diagnostik'))),
@@ -79,14 +81,40 @@ export function appSettingsDialog() {
 }
 
 // ---------- beranda ----------
+export const infoText = (i) => (i && i.w ? `${i.w}×${i.h} · ${i.fps} fps · ${i.sec} dtk` : '');
+const lessonName = (l) => l.t.replace(/^\d+\.\s*/, '');
+
+let builtRef = null, gridEl = null; // builtRef: projek bawaan (tutorial) yang dibangun di memori, belum ada di daftar
+
+/** dialog pilihan: tombol "Batal" + opsi lain; mengembalikan nilai opsi yang dipilih ('cancel' bila ditutup) */
+const choose = (msg, title, opts) => new Promise((res) => {
+  let v = 'cancel';
+  dialog({ title, body: h('p', { class: 'msg' }, msg), buttons: [{ label: 'Batal' }, ...opts.map((o) => ({ label: o.label, primary: !!o.primary, onClick: () => { v = o.value; } }))], onClose: () => res(v) });
+});
+
+/** simpan projek yang sedang terbuka (belum ada di daftar) sebagai projek baru di daftar */
+async function saveCurrentCopy() {
+  const p = App.project;
+  if (p === builtRef && !/\(salinan\)$/.test(p.meta.name)) p.meta.name = (p.meta.name + ' (salinan)').slice(0, 80);
+  await saveProject({ asNew: true, label: 'Salinan' }); builtRef = null; return App.project.meta.name;
+}
+
+/** boleh meninggalkan projek yang terbuka? Projek di daftar disimpan otomatis (senyap); projek yang belum di daftar menanyakan. */
 async function leaveOk() {
   if (pendingRec) {
     const rec = pendingRec;
     if (await confirmBox(`Ada autosave "${rec.name}" (${when(rec.time)}) yang belum dipulihkan. Pulihkan sekarang? (Pilih "Buang" untuk menghapusnya dan melanjutkan.)`, 'Pulihkan proyek', 'Pulihkan')) { await doRecover(); return false; }
     await discardAutosave().catch(() => {}); pendingRec = null;
   }
-  if (entered && App.dirty && !(await confirmBox('Proyek yang sedang terbuka punya perubahan yang belum disimpan. Lanjutkan dan buang perubahan itu?', 'Perubahan belum disimpan', 'Lanjutkan'))) return false;
-  return true;
+  if (!entered) return true;
+  if (isListed()) {
+    try { await flushProject(); } catch (e) { return confirmBox(`Perubahan terakhir gagal disimpan (${e.message || e}). Lanjutkan dan buang perubahan itu?`, 'Gagal menyimpan', 'Lanjutkan'); }
+    return true;
+  }
+  if (!App.dirty) return true;
+  const a = await choose('Projek yang sedang terbuka belum ada di daftar projek dan punya perubahan. Simpan sebagai projek baru di daftar, atau buang perubahannya?', 'Simpan projek ini?', [{ label: 'Buang', value: 'discard' }, { label: 'Simpan ke daftar', value: 'save', primary: true }]);
+  if (a === 'save') { try { toast(`Disimpan: "${await saveCurrentCopy()}"`); return true; } catch (e) { await alertBox(e.message || String(e), 'Gagal menyimpan'); return false; } }
+  return a === 'discard';
 }
 async function doRecover() {
   try { const p = await recoverAutosave(); pendingRec = null; if (p) { bus.emit('project:replaced'); close(); toast('Proyek dipulihkan dari autosave'); } else await alertBox('Autosave tidak bisa dibaca.', 'Gagal memulihkan'); }
@@ -97,28 +125,49 @@ function close(ws) {
   if (ws) cfg.goWorkspace(ws); Tutorial.arm(true); bus.emit('home:closed'); bus.emit('resize'); setTimeout(() => bus.emit('resize'), 120);
 }
 export const hide = () => close();
+/** tandai bahwa editor sudah dipakai (beranda dimatikan di Pengaturan): projek terbuka dilindungi saat pindah */
+export const enter = () => { entered = true; };
 
-async function createProject() {
+// ---------- projek baru (formulir HANYA muncul setelah ikon + diklik) ----------
+let creating = false;
+async function submitForm(dlg) {
+  if (creating) return;
   const spec = homeSpec({ name: st.name, w: st.cw, hgt: st.ch, fps: st.fps, seconds: st.seconds });
   if (spec.error) return toast(spec.error, 'err');
-  if (!(await leaveOk())) return;
-  newProjectFresh(spec); close('draw'); toast(`Projek "${spec.name}" dibuat — ${spec.width}×${spec.height}, ${spec.fps} fps`);
-  Tutorial.request('quick:alur');
+  creating = true;
+  try {
+    if (!(await leaveOk())) return;
+    try { spec.name = uniqueName(spec.name, (await listProjectsLite()).map((p) => p.name)); } catch { /* daftar tak terbaca: pakai nama apa adanya */ } // nama kembar → "Nama 2" agar kartu di Beranda tidak membingungkan
+    await saveNewProject(spec); // langsung tersimpan → muncul di daftar Beranda dengan nama ini
+    dlg?.close(); st.name = 'Proyek Baru'; builtRef = null;
+    if (isOpen()) close('draw'); else cfg.goWorkspace('draw');
+    toast(`Projek "${spec.name}" dibuat dan tersimpan — ${spec.width}×${spec.height}, ${spec.fps} fps`);
+    Tutorial.request('quick:alur');
+  } catch (e) { console.error(e); await alertBox(e.message || String(e), 'Gagal membuat projek'); }
+  finally { creating = false; }
 }
+export function newProjectDialog() {
+  const root = h('div', { class: 'home-new' }); let dlg = null;
+  buildForm(root, () => dlg);
+  dlg = dialog({ title: 'Projek baru', width: 520, cls: 'tall', body: root, buttons: [] });
+  if (matchMedia('(pointer: coarse)').matches) document.activeElement?.blur?.(); // layar sentuh: jangan langsung memunculkan keyboard
+  return dlg;
+}
+
 async function openTutorialProject(btn) {
   if (!(await leaveOk())) return;
   if (btn) { btn.disabled = true; btn.dataset.label = btn.textContent; btn.textContent = 'Menyiapkan…'; }
   try {
     const { buildTutorialProject } = await import('../engine/tutorial/index.js');
-    const p = buildTutorialProject(); openBuiltProject(p); close('animate'); toast('Projek tutorial dibuka — tekan Spasi untuk memutar');
+    const p = buildTutorialProject(); openBuiltProject(p); builtRef = p; close('animate'); toast('Projek tutorial dibuka — tekan Spasi untuk memutar');
   } catch (e) { console.error(e); await alertBox(e.message || String(e), 'Gagal membuka projek tutorial'); }
   finally { if (btn) { btn.disabled = false; btn.textContent = btn.dataset.label || 'Buka tutorial'; } }
 }
 
 function chip(label, on, attrs, onclick, sub) { return h('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), ...attrs, onclick }, h('b', {}, label), sub ? h('small', {}, sub) : null); }
 
-function buildForm(root) {
-  const nameI = h('input', { type: 'text', class: 'wide', value: st.name, maxlength: 80, 'aria-label': 'Nama projek' }); nameI.addEventListener('input', () => { st.name = nameI.value; }); nameI.addEventListener('keydown', (e) => e.stopPropagation());
+function buildForm(root, getDlg) {
+  const nameI = h('input', { type: 'text', class: 'wide', value: st.name, maxlength: 80, 'aria-label': 'Nama projek', id: 'home-name' }); nameI.addEventListener('input', () => { st.name = nameI.value; }); nameI.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && !create.disabled) submitForm(getDlg()); });
   const ratioBox = h('div', { class: 'chips', role: 'group', 'aria-label': 'Rasio' }), sizeBox = h('div', { class: 'chips', role: 'group', 'aria-label': 'Resolusi' }), fpsBox = h('div', { class: 'chips', role: 'group', 'aria-label': 'FPS' });
   const cw = h('input', { type: 'number', min: 16, max: 8192, value: st.cw, 'aria-label': 'Lebar', class: 'num' }), ch = h('input', { type: 'number', min: 16, max: 8192, value: st.ch, 'aria-label': 'Tinggi', class: 'num' });
   const customBox = h('div', { class: 'custom-size' }, cw, h('span', {}, '×'), ch, h('small', {}, 'piksel (16–8192)'));
@@ -140,48 +189,153 @@ function buildForm(root) {
   };
   const onNum = () => { st.cw = parseFloat(cw.value) || 0; st.ch = parseFloat(ch.value) || 0; st.fps = parseFloat(fpsI.value) || 0; st.seconds = parseFloat(secI.value) || 0; paint(); };
   for (const i of [cw, ch, fpsI, secI]) i.addEventListener('input', onNum);
-  const create = h('button', { type: 'button', class: 'btn primary lg', 'data-act': 'create', onclick: createProject }, icon('plus', 16), 'Buat projek & mulai');
+  const create = h('button', { type: 'button', class: 'btn primary lg', 'data-act': 'create', onclick: () => submitForm(getDlg()) }, icon('plus', 16), 'Buat projek & mulai');
   const lab = (t, ...k) => h('div', { class: 'f-row' }, h('label', {}, t), ...k);
-  root.append(h('h2', {}, 'Buat projek baru'),
+  root.append(h('p', { class: 'msg new-hint' }, 'Projek langsung tersimpan otomatis dan muncul di daftar Beranda sesuai namanya.'),
     lab('Nama', nameI), lab('Rasio', ratioBox), lab('Resolusi', sizeBox, customBox),
     lab('FPS (maks. ' + MAX_FPS + ')', fpsBox, h('div', { class: 'fps-custom' }, h('small', {}, 'atau ketik:'), fpsI)),
     lab('Durasi (detik)', secI), h('div', { class: 'home-prev' }, box, h('div', {}, summary, err)), create);
   paint();
 }
 
-async function fillRecent(listEl) {
-  listEl.replaceChildren(h('p', { class: 'msg' }, 'Memuat…'));
-  let ps = []; try { ps = await listProjects(); } catch { /* IndexedDB tidak tersedia */ }
-  listEl.replaceChildren();
-  if (!ps.length) listEl.append(h('p', { class: 'msg' }, 'Belum ada projek tersimpan di perangkat ini. Projek yang Anda simpan (File → Simpan) muncul di sini.'));
-  for (const p of ps.slice(0, 30)) listEl.append(h('div', { class: 'pitem', 'data-pid': p.id }, p.thumb ? h('img', { src: p.thumb, class: 'pthumb', alt: '' }) : h('div', { class: 'pthumb' }), h('div', { class: 'pinfo' }, h('b', {}, p.name), h('small', {}, when(p.modified))),
-    h('button', { class: 'btn primary sm', type: 'button', onclick: async () => { if (!(await leaveOk())) return; try { await openProject(p.id); close('animate'); toast('Projek dibuka: ' + p.name); } catch (e) { alertBox(e.message || String(e), 'Gagal membuka'); } } }, 'Buka'),
-    h('button', { class: 'ibtn', type: 'button', tip: 'Hapus', onclick: async () => { if (await confirmBox(`Hapus projek "${p.name}" beserta semua versinya?`, 'Hapus', 'Hapus')) { await deleteProject(p.id); fillRecent(listEl); } } }, icon('trash', 16))));
+// ---------- tutorial berlangkah ----------
+/** pastikan ada projek latihan yang terbuka (dibuat/dibuka bila perlu). false bila dibatalkan/gagal */
+async function ensurePractice() {
+  if (entered && isListed() && isPractice(App.project.meta.name)) { await flushProject().catch(() => {}); return true; }
+  if (!(await leaveOk())) return false;
+  try {
+    const prev = (await listProjectsLite()).find((p) => isPractice(p.name));
+    if (prev) await openProject(prev.id); else await saveNewProject(homeSpec({ name: PRACTICE, w: 1280, hgt: 720, fps: 24, seconds: 10 }));
+    builtRef = null; toast(`Memakai projek "${App.project.meta.name}" untuk berlatih`); return true;
+  } catch (e) { console.error(e); await alertBox(e.message || String(e), 'Gagal menyiapkan projek latihan'); return false; }
+}
+/** mulai pelajaran. Pelajaran jalur pemula memakai projek "Latihan Tutorial" (projek asli tidak berubah); tur referensi memakai projek yang terbuka. */
+export async function startLesson(id, from = 0) {
+  const lesson = lessonById(id); if (!lesson) return false;
+  if (PATH.includes(id) && !(await ensurePractice())) return false;
+  if (isOpen()) close();
+  return Tour.start(id, from);
+}
+function nextAction() {
+  const done = new Set(Tour.doneIds()), r = Tour.getResume();
+  if (r) return { id: r.id, from: r.i, label: `Lanjutkan: ${lessonName(lessonById(r.id))}` };
+  const nx = PATH.find((x) => !done.has(x));
+  if (nx) return { id: nx, from: 0, label: done.size ? `Pelajaran berikutnya: ${lessonName(lessonById(nx))}` : 'Mulai tutorial' };
+  return { id: PATH[0], from: 0, label: 'Ulangi tutorial dari awal' };
+}
+function lessonRow(l, done, resume, onStart) {
+  const isRes = resume?.id === l.id;
+  return h('div', { class: 'lsrow' + (done ? ' done' : '') + (isRes ? ' resume' : ''), 'data-lesson': l.id },
+    h('span', { class: 'lsmark', 'aria-hidden': 'true' }, done ? icon('check', 14) : isRes ? icon('play', 12) : ''),
+    h('div', { class: 'lsinfo' }, h('b', {}, l.t), h('small', {}, `${l.steps.length} langkah · ±${l.min} mnt · ${l.goal}`)),
+    h('button', { class: 'btn sm' + (isRes ? ' primary' : ''), type: 'button', 'data-act': 'lesson', 'data-lesson': l.id, onclick: () => onStart(l.id, isRes ? resume.i : 0) }, isRes ? 'Lanjutkan' : done ? 'Ulangi' : 'Mulai'));
+}
+function learnBody(onStart, withRefs) {
+  const done = new Set(Tour.doneIds()), resume = Tour.getResume();
+  const wrap = h('div', { class: 'lessons' }, LESSONS.map((l) => lessonRow(l, done.has(l.id), resume, onStart)));
+  if (withRefs) wrap.append(h('div', { class: 'lgroup' }, 'Tur referensi — satu langkah untuk setiap alat dan panel'), ...REF_LESSONS.map((l) => lessonRow(l, done.has(l.id), resume, onStart)));
+  return wrap;
+}
+/** daftar pelajaran sebagai dialog (dibuka dari Beranda/Panduan/Pengaturan) */
+export function toursDialog() {
+  const body = h('div', { class: 'tours' }); let dlg = null;
+  dlg = dialog({ title: 'Tutorial langkah demi langkah', width: 560, cls: 'tall', body, buttons: [{ label: 'Tutup', primary: true }] });
+  body.append(h('p', { class: 'msg' }, 'Aplikasi menyorot bagian yang harus diklik, menjelaskan caranya, lalu lanjut sendiri begitu Anda melakukannya.'), learnBody((id, from) => { dlg.close(); startLesson(id, from); }, true));
+  return dlg;
+}
+function welcome() {
+  prefSet('onboard.seen', true);
+  dialog({ title: 'Selamat datang di KOPE STUDIO 2D', width: 460, cls: 'welcome', body: h('div', { class: 'welcome-body' },
+    h('p', {}, 'Mulai dari tutorial singkat: Anda dituntun klik demi klik membuat animasi pertama — memasukkan gambar, menggambar, rigging, menggerakkan karakter, keyframe, auto rig, sampai ekspor.'),
+    h('p', { class: 'msg' }, `${PATH.length} pelajaran pendek. Bisa dilewati, diulang, dan dilanjutkan kapan saja dari Beranda.`)),
+  buttons: [{ label: 'Nanti saja' }, { label: 'Mulai tutorial', primary: true, onClick: () => { startLesson(PATH[0]); } }] });
+}
+
+// ---------- daftar projek ----------
+async function openCard(p) {
+  if (entered && isListed() && App.project.id === p.id) { close(); return; } // projek yang sama: lanjutkan tanpa memuat ulang (riwayat undo tetap)
+  if (!(await leaveOk())) return;
+  try { await openProject(p.id); builtRef = null; close('animate'); toast('Projek dibuka: ' + p.name); } catch (e) { alertBox(e.message || String(e), 'Gagal membuka'); }
+}
+async function renameCard(p) {
+  const n = await promptBox('Ganti nama projek', p.name, 'Nama baru:'); if (!n || !n.trim() || n.trim() === p.name) return;
+  try { await renameProject(p.id, n); toast('Nama projek diganti'); } catch (e) { await alertBox(e.message || String(e), 'Gagal mengganti nama'); }
+  refreshGrid();
+}
+async function duplicateCard(p) {
+  try { if (App.project.id === p.id) await flushProject().catch(() => {}); const id = await duplicateProject(p.id); toast(id ? 'Projek digandakan' : 'Projek tidak ditemukan', id ? 'info' : 'err'); } catch (e) { await alertBox(e.message || String(e), 'Gagal menggandakan'); }
+  refreshGrid();
+}
+async function deleteCard(p) {
+  const open = entered && App.project.id === p.id;
+  if (!(await confirmBox(`Hapus projek "${p.name}" beserta semua versinya?${open ? ' Projek ini sedang terbuka; editor akan dikosongkan.' : ''} Ini tidak bisa dibatalkan.`, 'Hapus projek', 'Hapus'))) return;
+  try { await deleteProject(p.id); if (open) { newProjectFresh({}); bus.emit('project:replaced'); } } catch (e) { await alertBox(e.message || String(e), 'Gagal menghapus'); }
+  refreshGrid();
+}
+const refreshGrid = () => (gridEl ? fillProjects(gridEl) : Promise.resolve(0));
+
+function projectCard(p) {
+  const cur = entered && isListed() && App.project.id === p.id;
+  const menuBtn = h('button', { class: 'ibtn', type: 'button', 'data-act': 'menu', tip: 'Ganti nama, gandakan, hapus', 'aria-label': 'Menu projek ' + p.name, onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); contextMenu(r.left, r.bottom + 2, [
+    { label: cur ? 'Lanjutkan' : 'Buka', icon: 'folder', run: () => openCard(p) }, { label: 'Ganti nama…', icon: 'pencil', run: () => renameCard(p) }, { label: 'Gandakan', icon: 'copy', run: () => duplicateCard(p) }, { sep: true }, { label: 'Hapus…', icon: 'trash', run: () => deleteCard(p) }]); } }, icon('more', 18));
+  return h('article', { class: 'pcard' + (cur ? ' cur' : ''), 'data-pid': p.id, 'data-name': p.name },
+    h('button', { class: 'pthumbbtn', type: 'button', 'data-act': 'open', 'aria-label': (cur ? 'Lanjutkan ' : 'Buka ') + p.name, onclick: () => openCard(p) },
+      p.thumb ? h('img', { src: p.thumb, class: 'pthumb', alt: '' }) : h('div', { class: 'pthumb' }, icon('layers', 22)), cur ? h('span', { class: 'pbadge' }, 'sedang dibuka') : null),
+    h('div', { class: 'pmeta' }, h('b', { class: 'pttl', title: p.name }, p.name), h('small', {}, [infoText(p.info), when(p.modified)].filter(Boolean).join(' · '))),
+    h('div', { class: 'pbtns' }, h('button', { class: 'btn primary sm', type: 'button', 'data-act': 'open', onclick: () => openCard(p) }, cur ? 'Lanjutkan' : 'Buka'), menuBtn));
+}
+/** kartu untuk projek terbuka yang belum ada di daftar (mis. salinan tutorial yang sudah diubah) */
+function unsavedCard() {
+  const p = App.project;
+  return h('article', { class: 'pcard cur unsaved', 'data-pid': '__open', 'data-name': p.meta.name },
+    h('button', { class: 'pthumbbtn', type: 'button', 'aria-label': 'Lanjutkan ' + p.meta.name, onclick: () => close() }, h('div', { class: 'pthumb' }, icon('layers', 22)), h('span', { class: 'pbadge warn' }, 'belum disimpan')),
+    h('div', { class: 'pmeta' }, h('b', { class: 'pttl', title: p.meta.name }, p.meta.name), h('small', {}, 'Ada perubahan yang belum masuk daftar projek.')),
+    h('div', { class: 'pbtns' }, h('button', { class: 'btn primary sm', type: 'button', 'data-act': 'save-open', onclick: async () => { try { toast(`Disimpan: "${await saveCurrentCopy()}"`); } catch (e) { await alertBox(e.message || String(e), 'Gagal menyimpan'); } refreshGrid(); } }, 'Simpan ke daftar'), h('button', { class: 'btn sm', type: 'button', onclick: () => close() }, 'Lanjutkan')));
+}
+async function fillProjects(grid) {
+  const plus = h('button', { class: 'pnew', type: 'button', 'data-act': 'new', 'aria-label': 'Buat projek baru', onclick: () => newProjectDialog() }, h('span', { class: 'plus' }, icon('plus', 34)), h('b', {}, 'Projek baru'), h('small', {}, 'Ketuk untuk mengatur ukuran, rasio, dan FPS'));
+  let ps = null; try { ps = await listProjectsLite(); } catch { /* IndexedDB tidak tersedia */ }
+  grid.replaceChildren(plus);
+  if (entered && !isListed() && App.dirty) grid.append(unsavedCard());
+  if (ps === null) grid.append(h('p', { class: 'msg wide' }, 'Penyimpanan perangkat (IndexedDB) tidak tersedia, jadi daftar projek tidak bisa ditampilkan.'));
+  else { if (!ps.length && !grid.querySelector('.unsaved')) grid.append(h('p', { class: 'msg pempty' }, 'Belum ada projek. Ketuk + untuk membuat yang pertama — projek tersimpan otomatis dan muncul di sini.')); for (const p of ps) grid.append(projectCard(p)); }
+  return ps ? ps.length : 0;
 }
 
 function build() {
-  const form = h('div', { class: 'card home-new' }), recent = h('div', { class: 'plist' }), banner = h('div', { class: 'home-banner', hidden: true });
-  buildForm(form);
+  gridEl = h('div', { class: 'pgrid', 'data-sec': 'projects' });
+  const banner = h('div', { class: 'home-banner', hidden: true });
+  const act = nextAction(), doneN = Tour.doneIds().filter((i) => PATH.includes(i)).length;
+  const learn = h('section', { class: 'card home-learn', 'data-sec': 'learn' },
+    h('div', { class: 'card-head' }, h('h3', {}, 'Belajar membuat animasi'), h('small', { class: 'lcount' }, `${doneN} dari ${PATH.length} pelajaran selesai`)),
+    h('div', { class: 'lprog' }, h('i', { style: { width: Math.round((doneN / PATH.length) * 100) + '%' } })),
+    h('p', { class: 'lead' }, 'Tutorial langkah demi langkah langsung di aplikasi: bagian yang harus diklik disorot, caranya dijelaskan, dan lanjut otomatis begitu Anda mencobanya. Dari memasukkan gambar, menggambar, rigging, menggerakkan karakter, keyframe, sampai auto rig dan ekspor.'),
+    h('button', { type: 'button', class: 'btn primary lg', 'data-act': 'learn', onclick: () => startLesson(act.id, act.from) }, icon('play', 16), act.label),
+    h('details', { class: 'lessons-d' }, h('summary', {}, 'Semua pelajaran & tur alat/panel'), learnBody(startLesson, true)));
+  const importBtn = h('button', { type: 'button', class: 'btn sm', 'data-act': 'import', onclick: async () => { const f = (await pickFiles('.kopeproject,.zip,application/zip'))[0]; if (!f) return; if (!(await leaveOk())) return; try { await importProjectFile(f); builtRef = null; close('animate'); toast('Projek diimpor dan masuk ke daftar'); } catch (e) { alertBox(e.message || String(e), 'Gagal impor'); } } }, icon('upload', 14), 'Impor .kopeproject');
+  const mine = h('section', { class: 'home-mine', 'data-sec': 'mine' }, h('div', { class: 'hsec-head' }, h('h2', {}, 'Projek saya'), importBtn), gridEl);
   const thumb = h('div', { class: 'tut-thumb' + (st.tutThumb ? ' has' : '') }, st.tutThumb ? h('img', { src: st.tutThumb, alt: 'Cuplikan projek tutorial' }) : h('span', {}, '16:9'));
-  const tutBtn = h('button', { type: 'button', class: 'btn primary', 'data-act': 'open-tutorial', onclick: (e) => openTutorialProject(e.currentTarget) }, icon('play', 15), 'Buka tutorial');
-  const tut = h('div', { class: 'card home-tut' }, thumb, h('div', { class: 'tut-info' }, h('small', { class: 'tag' }, 'Projek tutorial bawaan'), h('h3', {}, '16:9 60 fps'),
+  const tutBtn = h('button', { type: 'button', class: 'btn primary', 'data-act': 'open-tutorial', onclick: (e) => openTutorialProject(e.currentTarget) }, icon('play', 15), 'Buka contoh');
+  const sample = h('section', { class: 'card home-tut', 'data-sec': 'sample' }, thumb, h('div', { class: 'tut-info' }, h('small', { class: 'tag' }, 'Contoh animasi bawaan'), h('h3', {}, 'Projek contoh · 16:9 60 fps'),
     h('p', {}, 'Contoh animasi rigging siap bongkar: berjalan ke kanan dan kiri, lari, naik dan turun sepeda (roda berputar), bicara dengan NPC, mengambil dan memegang barang, serta animasi di rumah: buka pintu dan tidur.'), h('div', { class: 'tags' }, ['Walk cycle', 'Run cycle', 'Sepeda', 'IK kaki', 'Dialog', 'Pintu', 'Kamera & parallax'].map((t) => h('span', {}, t))), tutBtn));
-  const importBtn = h('button', { type: 'button', class: 'btn sm', 'data-act': 'import', onclick: async () => { const f = (await pickFiles('.kopeproject,.zip,application/zip'))[0]; if (!f) return; if (!(await leaveOk())) return; try { await importProjectFile(f); close('animate'); toast('Projek diimpor'); } catch (e) { alertBox(e.message || String(e), 'Gagal impor'); } } }, icon('upload', 14), 'Impor .kopeproject');
-  const rec = h('div', { class: 'card home-recent' }, h('div', { class: 'card-head' }, h('h3', {}, 'Projek tersimpan'), importBtn), recent);
-  const back = h('button', { type: 'button', class: 'btn sm', 'data-act': 'back', onclick: () => close() }, icon('left', 14), 'Kembali ke projek');
+  const back = h('button', { type: 'button', class: 'btn sm back', 'data-act': 'back', tip: 'Kembali ke projek yang sedang dibuka', 'aria-label': 'Kembali ke projek', onclick: () => close() }, icon('left', 14), 'Kembali');
   back.hidden = !entered;
   const top = h('header', { class: 'home-top' }, h('div', { class: 'logo' }, h('b', {}, 'KOPE'), h('span', {}, 'STUDIO 2D')), h('small', { class: 'home-ver' }, 'v' + APP_VERSION), h('div', { class: 'spacer' }), back,
     h('button', { type: 'button', class: 'btn sm', 'data-act': 'guide', onclick: () => openGuide() }, icon('book', 14), h('span', { class: 'lbl' }, 'Panduan')),
     h('button', { type: 'button', class: 'ibtn gear', 'data-act': 'settings', tip: 'Pengaturan', 'aria-label': 'Pengaturan', onclick: () => appSettingsDialog() }, icon('gear', 20)));
-  const hero = h('section', { class: 'home-hero' }, h('h1', {}, 'Animasi 2D lewat rigging'), h('p', {}, 'Gambar karakter, pasang tulang, gerakkan. Tanpa AI, tanpa server — projek tersimpan di perangkat Anda.'));
+  const hero = h('section', { class: 'home-hero' }, h('h1', {}, 'Animasi 2D lewat rigging'), h('p', {}, 'Gambar karakter, pasang tulang, gerakkan. Tanpa AI, tanpa server — projek tersimpan otomatis di perangkat Anda.'));
   const foot = h('footer', { class: 'home-foot' }, h('button', { type: 'button', class: 'link', 'data-act': 'privacy', onclick: () => privacyDialog() }, icon('shield', 14), 'Privasi & kebijakan'),
     h('button', { type: 'button', class: 'link', onclick: () => openGuide() }, icon('book', 14), 'Panduan fitur'), h('button', { type: 'button', class: 'link', onclick: () => cfg.run('help.about') }, icon('info', 14), 'Tentang'),
     h('div', { class: 'spacer' }), h('span', { class: 'dev' }, icon('code', 14), 'Pengembang web: ', devLink()));
-  const root = h('div', { id: 'home', class: 'home', role: 'main', 'aria-label': 'Beranda KOPE STUDIO 2D' }, top, h('div', { class: 'home-scroll' }, banner, hero, h('div', { class: 'home-grid' }, form, h('div', { class: 'home-side' }, tut, rec))), foot);
+  const sections = h('div', { class: 'home-sections' }, learn, mine, sample);
+  const root = h('div', { id: 'home', class: 'home', role: 'main', 'aria-label': 'Beranda KOPE STUDIO 2D' }, top, h('div', { class: 'home-scroll' }, banner, hero, sections), foot);
   root._refresh = async () => {
-    back.hidden = !entered; fillRecent(recent);
+    back.hidden = !entered;
+    const n = await fillProjects(gridEl);
+    sections.classList.toggle('learn-first', doneN === 0 && n === 0); // pengguna baru: tutorial paling atas
     banner.replaceChildren(); banner.hidden = !pendingRec;
     if (pendingRec) { const r = pendingRec; banner.append(icon('warn', 16), h('span', {}, `Ditemukan autosave "${r.name}" (${when(r.time)}) yang lebih baru dari yang tersimpan.`), h('button', { type: 'button', class: 'btn primary sm', 'data-act': 'recover', onclick: doRecover }, 'Pulihkan'), h('button', { type: 'button', class: 'btn sm', 'data-act': 'discard', onclick: async () => { await discardAutosave().catch(() => {}); pendingRec = null; banner.hidden = true; toast('Autosave dibuang'); } }, 'Buang')); }
+    return n;
   };
   root._thumb = (url) => { st.tutThumb = url; thumb.classList.add('has'); thumb.replaceChildren(h('img', { src: url, alt: 'Cuplikan projek tutorial' })); };
   return root;
@@ -189,15 +343,17 @@ function build() {
 
 /** tampilkan beranda. Dipanggil saat boot dan dari tombol "Beranda" di editor. */
 export async function show() {
-  Tutorial.arm(false);
+  Tour.stop(true); Tutorial.arm(false); // tur dijeda (bisa dilanjutkan dari kartu Belajar)
+  if (entered) { try { await flushProject(); } catch (e) { console.warn('flush', e); } } // simpan senyap projek yang terbuka agar daftar & cuplikannya mutakhir
   el?.remove(); el = build(); document.body.append(el); document.body.classList.add('home-open'); el.classList.add('show');
   try { pendingRec = await checkRecovery(); } catch { pendingRec = null; }
-  await el._refresh();
+  const n = await el._refresh();
   bus.emit('home:opened'); loadThumb();
+  if (!entered && n === 0 && !prefGet('onboard.seen', false) && Tutorial.getMode() !== 'mati' && !Tour.doneIds().length && !pendingRec) welcome();
 }
 async function loadThumb() {
   if (st.tutThumb) return;
   try { const m = await import('../engine/tutorial/index.js'); const url = await m.tutorialThumbnail?.(); if (url && el) el._thumb(url); } catch { /* cuplikan hanya hiasan */ }
 }
 
-export const Home = { configure, show, hide, isOpen, privacyDialog, appSettingsDialog, spec: homeSpec };
+export const Home = { configure, show, hide, enter, isOpen, privacyDialog, appSettingsDialog, newProjectDialog, toursDialog, startLesson, spec: homeSpec };

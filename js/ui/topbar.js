@@ -26,11 +26,11 @@ export function initTopbar(el) {
   const pname = h('button', { class: 'pname', tip: 'Ganti nama proyek', type: 'button', onclick: async () => { const n = await promptBox('Nama proyek', App.project.meta.name, 'Nama:'); if (n) { App.project.meta.name = n; commit('Nama proyek'); } } });
   const ws = h('div', { class: 'wstabs seg' }, Object.entries(WORKSPACES).map(([k, w]) => h('button', { class: 'wtab', 'data-ws': k, type: 'button', tip: 'Workspace ' + w.label, onclick: () => goWorkspace(k) }, icon(w.icon, 15), h('span', {}, w.label))));
   const modeSeg = h('div', { class: 'seg modeseg', tip: 'Setup = edit bentuk dasar (rest). Animasi = pose & keyframe (Tab)' }, h('button', { class: 'btn sm', 'data-m': 'setup', type: 'button', onclick: () => setMode('setup') }, 'Setup'), h('button', { class: 'btn sm', 'data-m': 'pose', type: 'button', onclick: () => setMode('pose') }, 'Animasi'));
-  const undoB = h('button', { class: 'ibtn', type: 'button', onclick: () => run('edit.undo') }, icon('undo', 17)), redoB = h('button', { class: 'ibtn', type: 'button', onclick: () => run('edit.redo') }, icon('redo', 17));
+  const undoB = h('button', { class: 'ibtn', type: 'button', 'data-act': 'undo', onclick: () => run('edit.undo') }, icon('undo', 17)), redoB = h('button', { class: 'ibtn', type: 'button', 'data-act': 'redo', onclick: () => run('edit.redo') }, icon('redo', 17));
   const dockB = (d, t) => h('button', { class: 'ibtn dockb', type: 'button', 'data-d': d, tip: t, onclick: () => toggleDock(d) }, icon(d === 'bottom' ? 'dockb' : d === 'left' ? 'dockl' : 'dockr', 16));
   const dots = h('span', { class: 'dirty', tip: 'Ada perubahan yang belum disimpan' });
-  const saveB = h('button', { class: 'ibtn', type: 'button', tip: 'Simpan (Ctrl+S)', onclick: () => run('file.save') }, icon('save', 17), dots);
-  const expB = h('button', { class: 'btn sm primary', type: 'button', onclick: () => run('file.export') }, 'Ekspor');
+  const saveB = h('button', { class: 'ibtn', type: 'button', 'data-act': 'save', tip: 'Simpan (Ctrl+S)', onclick: () => run('file.save') }, icon('save', 17), dots);
+  const expB = h('button', { class: 'btn sm primary', type: 'button', 'data-act': 'export', onclick: () => run('file.export') }, 'Ekspor');
   const fsB = h('button', { class: 'ibtn', type: 'button', tip: 'Layar penuh (F)', onclick: () => toggleFullscreen() }, icon('fullscreen', 17));
   const homeB = h('button', { class: 'ibtn', type: 'button', 'data-act': 'home', tip: 'Beranda (projek baru, tutorial, privasi)', 'aria-label': 'Beranda', onclick: () => bus.emit('home:open') }, icon('home', 17));
   const helpB = h('button', { class: 'ibtn', type: 'button', 'data-act': 'guide', tip: 'Panduan fitur yang sedang dipakai', 'aria-label': 'Panduan', onclick: () => bus.emit('guide:open') }, icon('help', 17));

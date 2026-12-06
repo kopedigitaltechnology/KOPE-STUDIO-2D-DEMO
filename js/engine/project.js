@@ -80,23 +80,64 @@ async function writeRasters(storeName, prefix) {
   for (const l of rasterLayers(App.project)) { const b = await rasterBlob(l.id); if (b) await DB.put(storeName, { key: prefix + l.id, blob: b }); }
 }
 
-export async function saveProject({ asNew = false, label = '' } = {}) {
+/** ringkasan kecil untuk kartu projek di Beranda (agar daftar tidak perlu memuat JSON besar) */
+export const infoOf = (p) => ({ w: p.settings.width, h: p.settings.height, fps: p.settings.fps, scenes: p.scenes.length, sec: Math.round(p.scenes.reduce((n, s) => n + s.duration, 0) / Math.max(1, p.settings.fps)) });
+const verAt = new Map(); // projectId -> waktu versi terakhir (autosave senyap hanya menambah versi tiap ≥10 menit)
+export async function saveProject({ asNew = false, label = '', silent = false } = {}) {
   const p = App.project;
   if (asNew) { const oldId = p.id; p.id = uid('prj'); persisted.clear(); App.projectDbId = null; bus.emit('project:idchanged', oldId); }
   p.meta.modified = Date.now();
   await persistAssets();
   await writeRasters('rasters', p.id + '/');
   const json = JSON.stringify(p);
-  await DB.put('projects', { id: p.id, name: p.meta.name, modified: p.meta.modified, thumb: await thumbOf(p), json });
-  // versi (maks 25)
-  const vers = await DB.byIndex('versions', 'projectId', p.id);
-  await DB.put('versions', { projectId: p.id, time: Date.now(), label: label || (asNew ? 'Simpan sebagai' : 'Simpan'), json });
-  vers.sort((a, b) => a.vid - b.vid); while (vers.length > 24) await DB.del('versions', vers.shift().vid);
-  App.projectDbId = p.id; App.dirty = false; await DB.del('autosave', 'current').catch(() => {}); bus.emit('saved');
+  await DB.put('projects', { id: p.id, name: p.meta.name, modified: p.meta.modified, thumb: await thumbOf(p), info: infoOf(p), json });
+  // versi (maks 25); autosave senyap tidak menumpuk versi
+  if (!silent || Date.now() - (verAt.get(p.id) || 0) > 600000) {
+    const vers = await DB.byIndex('versions', 'projectId', p.id);
+    await DB.put('versions', { projectId: p.id, time: Date.now(), label: label || (silent ? 'Autosimpan' : asNew ? 'Simpan sebagai' : 'Simpan'), json }); verAt.set(p.id, Date.now());
+    vers.sort((a, b) => a.vid - b.vid); while (vers.length > 24) await DB.del('versions', vers.shift().vid);
+  }
+  App.projectDbId = p.id; App.dirty = false; await DB.del('autosave', 'current').catch(() => {}); bus.emit(silent ? 'autosaved' : 'saved');
   return p.id;
 }
+/** proyek aktif sudah punya baris di daftar projek (IndexedDB)? */
+export const isListed = () => !!App.projectDbId && App.projectDbId === App.project.id;
+/** buat projek baru dari spesifikasi Beranda LANGSUNG tersimpan: muncul di daftar Beranda sesuai namanya, bahkan bila pengguna langsung keluar */
+export async function createProject(spec) {
+  newProjectFresh(spec); await saveProject({ label: 'Dibuat' }); return App.project.id;
+}
+/** simpan senyap bila ada perubahan (dipanggil saat keluar ke Beranda / sembunyi tab). true bila ada yang disimpan */
+export async function flushProject() {
+  if (!App.dirty || !isListed()) return false; await saveProject({ silent: true }); return true;
+}
+/** ganti nama projek di daftar (juga nama di dalam JSON) */
+export async function renameProject(id, name) {
+  const nm = String(name || '').trim().slice(0, 80); if (!nm) return false;
+  if (App.project.id === id) { App.project.meta.name = nm; if (isListed()) { await saveProject({ silent: true }); bus.emit('change'); return true; } }
+  const rec = await DB.get('projects', id); if (!rec) return false;
+  const j = JSON.parse(rec.json); j.meta = { ...(j.meta || {}), name: nm }; await DB.put('projects', { ...rec, name: nm, json: JSON.stringify(j) }); return true;
+}
+/** salin semua baris suatu store yang kuncinya berawalan `from` menjadi awalan `to` */
+async function copyPrefix(store, from, to) {
+  const db = await openDB(); const rows = await new Promise((res, rej) => { const out = []; const rq = db.transaction(store).objectStore(store).openCursor(); rq.onsuccess = () => { const c = rq.result; if (c) { if (String(c.key).startsWith(from)) out.push(c.value); c.continue(); } else res(out); }; rq.onerror = () => rej(rq.error); });
+  for (const v of rows) await DB.put(store, { ...v, key: to + String(v.key).slice(from.length), ...(v.projectId ? { projectId: to.split('/')[0] } : {}) });
+  return rows.length;
+}
+/** gandakan projek di daftar (aset & raster ikut disalin) */
+export async function duplicateProject(id) {
+  const rec = await DB.get('projects', id); if (!rec) return null;
+  const nid = uid('prj'); const j = JSON.parse(rec.json); j.id = nid; j.meta = { ...(j.meta || {}), name: (rec.name + ' (salinan)').slice(0, 80), modified: Date.now() };
+  await copyPrefix('assets', id + '/', nid + '/'); await copyPrefix('rasters', id + '/', nid + '/');
+  await DB.put('projects', { id: nid, name: j.meta.name, modified: j.meta.modified, thumb: rec.thumb, info: rec.info, json: JSON.stringify(j) }); return nid;
+}
 export const listProjects = async () => (await DB.all('projects')).sort((a, b) => b.modified - a.modified);
-export async function deleteProject(id) { await DB.del('projects', id); await DB.delPrefix('assets', id + '/'); await DB.delPrefix('rasters', id + '/'); for (const v of await DB.byIndex('versions', 'projectId', id)) await DB.del('versions', v.vid); }
+/** daftar ringan untuk Beranda: tanpa JSON proyek (bisa berukuran MB). Catatan lama tanpa `info` dihitung dari JSON-nya sekali. */
+export async function listProjectsLite() {
+  const db = await openDB();
+  const rows = await new Promise((res, rej) => { const out = []; const rq = db.transaction('projects').objectStore('projects').openCursor(); rq.onsuccess = () => { const c = rq.result; if (c) { const v = c.value; let info = v.info; if (!info) { try { info = infoOf(JSON.parse(v.json)); } catch { info = null; } } out.push({ id: v.id, name: v.name, modified: v.modified, thumb: v.thumb, info }); c.continue(); } else res(out); }; rq.onerror = () => rej(rq.error); });
+  return rows.sort((a, b) => b.modified - a.modified);
+}
+export async function deleteProject(id) { if (App.projectDbId === id) App.projectDbId = null; /* projek yang sedang terbuka dihapus → jangan disimpan ulang oleh autosave */ await DB.del('projects', id); await DB.delPrefix('assets', id + '/'); await DB.delPrefix('rasters', id + '/'); for (const v of await DB.byIndex('versions', 'projectId', id)) await DB.del('versions', v.vid); }
 export const listVersions = async (pid) => (await DB.byIndex('versions', 'projectId', pid)).sort((a, b) => b.vid - a.vid);
 
 /** muat proyek dari JSON + sumber aset/raster */
@@ -129,6 +170,7 @@ export function openBuiltProject(p) { Assets.clear(); Rasters.clear(); persisted
 let asTimer = null;
 export async function autosaveNow() {
   if (!App.dirty) return false;
+  if (isListed()) { await saveProject({ silent: true }); return true; } // projek sudah di daftar → langsung disimpan di sana (tanpa salinan autosave terpisah)
   const p = App.project; await persistAssets(); await writeRasters('autosave', 'r/'); // raster ke 'autosave' dgn prefix r/
   await DB.put('autosave', { key: 'current', projectId: p.id, name: p.meta.name, time: Date.now(), json: JSON.stringify(p) });
   bus.emit('autosaved'); return true;
@@ -159,7 +201,7 @@ export async function importProjectFile(file) {
   const z = await readZip(file); const pj = z.get('project.json'); if (!pj) throw new Error('project.json tidak ditemukan di dalam berkas');
   const meta = safeJSON(await pj.text()); checkProjectShape(meta); const json = JSON.stringify(meta); // JSON dari luar: kunci pencemar-prototipe dibuang, struktur diperiksa
   const p = await loadInto(json, async (id) => { const e = z.get('assets/' + id); return e ? new Blob([await e.read()], { type: safeMime(meta.assets?.[id]?.mime) }) : null; }, async (id) => { const e = z.get(`rasters/${id}.png`); return e ? new Blob([await e.read()], { type: 'image/png' }) : null; });
-  p.id = uid('prj'); App.project.id = p.id; await persistAssets(); App.dirty = true; return p;
+  p.id = uid('prj'); App.project.id = p.id; await persistAssets(); App.dirty = true; await saveProject({ label: 'Impor' }); return p;
 }
 
 // ---------- karakter (.kopechar) ----------
