@@ -3,6 +3,7 @@
  * IndexedDB (projects, assets, rasters, versions, autosave, library, rigPresets), format .kopeproject (ZIP terstruktur),
  * save/save as/open/autosave/recovery/versioning/backup, import-ekspor karakter (.kopechar).
  */
+import { sceneLen } from '../core/duration.js';
 import { App, Assets, Rasters, setProject, resetHistory, sc, commit, touch } from '../core/app.js';
 import { bus } from '../core/bus.js';
 import { newProject, FORMAT_VERSION, newScene, isContainer } from '../core/model.js';
@@ -81,7 +82,7 @@ async function writeRasters(storeName, prefix) {
 }
 
 /** ringkasan kecil untuk kartu projek di Beranda (agar daftar tidak perlu memuat JSON besar) */
-export const infoOf = (p) => ({ w: p.settings.width, h: p.settings.height, fps: p.settings.fps, scenes: p.scenes.length, sec: Math.round(p.scenes.reduce((n, s) => n + s.duration, 0) / Math.max(1, p.settings.fps)) });
+export const infoOf = (p) => ({ w: p.settings.width, h: p.settings.height, fps: p.settings.fps, scenes: p.scenes.length, sec: Math.round(p.scenes.reduce((n, s) => n + sceneLen(s), 0) / Math.max(1, p.settings.fps)) });
 const verAt = new Map(); // projectId -> waktu versi terakhir (autosave senyap hanya menambah versi tiap ≥10 menit)
 export async function saveProject({ asNew = false, label = '', silent = false } = {}) {
   const p = App.project;

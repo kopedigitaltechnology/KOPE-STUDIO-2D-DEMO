@@ -84,8 +84,8 @@ export function makeXform(scene, anim = null, cam = null) {
       worldC.set(id, m); return m;
     },
     /** posisi vertex mesh ter-deformasi dalam ruang `space(id)` */
-    meshVerts(id) {
-      const l = L[id], m = l.mesh; const arm = tree.parentOf.get(id);
+    meshVerts(id, meshOverride) {
+      const l = L[id], m = meshOverride || l.mesh; const arm = tree.parentOf.get(id);
       const P = (L[arm]?.kind === 'armature' && !l.parent) ? xf.pose(arm) : null;
       const pins = (m.pins || []).map((p) => ({ x: p.x, y: p.y, dx: anim ? (anim[`${id}.pin.${p.id}.x`] ?? 0) : 0, dy: anim ? (anim[`${id}.pin.${p.id}.y`] ?? 0) : 0 }));
       return deformMesh(m, xf.local(id), P && P.skin, pins, m.pinRadius || Math.max(60, Math.hypot(l.w || 200, l.h || 200) * 0.35));

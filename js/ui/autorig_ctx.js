@@ -11,6 +11,7 @@ import { AutoRigSession, CancelError, NeedBackgroundError, StageError, STAGES, S
 import { parsePSD } from '../engine/psd.js';
 import { toast, dialog } from './widgets.js';
 import { h } from '../core/util.js';
+import { STYLES, sessionOptsFor } from '../engine/autorig/styles.js';
 import { showPanel } from './dock.js';
 
 const PREF_KEY = 'kope.autorig.prefs.v1';
@@ -18,7 +19,7 @@ const loadPrefs = () => { try { return JSON.parse(localStorage.getItem(PREF_KEY)
 
 export const AR = {
   caps: null, rec: null, session: null, engine: null, store: null, ready: null,
-  prefs: Object.assign({ mode: 'auto', facing: 'auto', hair: 0, ik: true, face: true, density: null, aiFill: false, saveDataOk: false }, loadPrefs()),
+  prefs: Object.assign({ mode: 'auto', facing: 'auto', hair: 0, ik: true, face: true, density: null, aiFill: false, saveDataOk: false, style: null, styleRender: true, styleLook: false }, loadPrefs()),
   /** pekerjaan yang sedang berjalan: {label, frac, text, t0} atau null */
   busy: null, progress: { stage: null, frac: 0, text: '' }, log: [],
   /** tampilan & alat di stage */
@@ -62,6 +63,7 @@ export function setMode(mode) { AR.prefs.mode = mode; AR.savePrefs(); applyMode(
 export async function run(label, fn) {
   await initAR();
   if (AR.busy) { toast('Masih memproses: ' + AR.busy.label, 'err'); return undefined; }
+  { const S = AR.session; if (S?.mode && AR.prefs.style && STYLES[AR.prefs.style] && S.opts.style !== AR.prefs.style) S.applyStyle(AR.prefs.style, { invalidate: false }); } // sesi baru mewarisi gaya terpilih (tanpa membuang hasil tahap yang ada)
   AR.busy = { label, frac: 0, text: '', t0: performance.now() }; bus.emit('ar:progress');
   try { const r = await fn(AR.session); AR.note(`${label}: selesai (${Math.round(performance.now() - AR.busy.t0)} ms)`); return r === undefined ? true : r; }
   catch (e) { return handleError(e, label); }
@@ -125,6 +127,15 @@ export const stage = {
   rig: (o) => run('Buat rig (semua tahap)', async (s) => { if (!s.done.analyze) await s.analyze({ facing: AR.prefs.facing }); return s.generateRig({ hair: AR.prefs.hair, facing: AR.prefs.facing, ik: AR.prefs.ik, face: AR.prefs.face, aiFill: AR.prefs.aiFill, ...(AR.prefs.density ? { density: AR.prefs.density } : {}), ...o }); }),
   test: () => run('Tes rig', (s) => s.testRig()),
 };
+/** pilih gaya seni (null = bawaan): menyetel opsi rig di panel (rambut/IK/wajah/kerapatan) dan sesi yang berjalan */
+export function setStyle(id) {
+  const P = AR.prefs, S = AR.session, st = id ? STYLES[id] : null; if (id && !st) return null;
+  if (!st) { P.style = null; P.hair = 0; P.ik = true; P.face = true; P.density = null; }
+  else { const so = sessionOptsFor(id); Object.assign(P, { style: id, hair: so.hair, ik: so.ik, face: so.face, density: so.density }); }
+  AR.savePrefs(); if (S?.mode) S.applyStyle(st ? id : null); AR.note(st ? `Gaya seni: ${st.label}` : 'Gaya seni: bawaan'); emit(); return st;
+}
+/** saran gaya dari gambar (heuristik, bukan model terlatih); tidak mengubah apa pun sampai pengguna memilih */
+export const detectStyleNow = () => run('Deteksi gaya', (s) => s.detectStyle());
 export function resetRig() {
   const S = AR.session; if (!S || !S.mode) return false; S._invalidate('bones'); S.warnings = S.warnings.filter((w) => !w.startsWith('Rig:')); AR.active.bone = null; AR.pose = { vals: {} }; AR.note('Rig di-reset (bone, mesh, bobot dibuang; layer terpisah dan landmark dipertahankan).'); emit(); return true;
 }
@@ -152,7 +163,7 @@ export async function applyRig(o = {}) {
   await initAR(); const S = AR.session; if (!S?.done.weights) { toast('Selesaikan sampai "Auto Weight" dulu (atau tekan Generate Rig).', 'err'); return null; }
   if (!S.report) await stage.test();
   if (S.report && !S.report.pass) { const ok = await confirmBox(`Tes rig GAGAL pada ${S.report.fails} pemeriksaan (lihat panel Tes Rig). Tetap terapkan ke proyek?`, 'Tes rig gagal', 'Tetap terapkan'); if (!ok) return null; }
-  const r = await run('Terapkan rig ke proyek', async (s) => applyPlan(s.plan(), { ...o, onProgress: (f, t) => { AR.progress = { stage: 'apply', frac: f, text: t }; if (AR.busy) { AR.busy.frac = f; AR.busy.text = t; } bus.emit('ar:progress'); } }));
+  const r = await run('Terapkan rig ke proyek', async (s) => applyPlan(s.plan(), { styleRender: AR.prefs.styleRender !== false, styleLook: !!AR.prefs.styleLook, ...o, onProgress: (f, t) => { AR.progress = { stage: 'apply', frac: f, text: t }; if (AR.busy) { AR.busy.frac = f; AR.busy.text = t; } bus.emit('ar:progress'); } }));
   if (r) { S.done.apply = true; AR.applied = r; bus.emit('ar:applied'); toast(`Rig diterapkan: ${Object.keys(r.layerIds).length} layer berbobot. Buka workspace Animasi untuk menganimasikan.`, 'info', 5000); window.__kope.goWorkspace?.('animate'); }
   return r;
 }

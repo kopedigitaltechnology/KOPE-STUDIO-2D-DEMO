@@ -3,7 +3,7 @@
  * Struktur data proyek (JSON murni, bisa di-serialize & di-undo dengan snapshot).
  *
  * project  { format, version, id, meta, settings{width,height,fps}, assets{id:meta}, scenes[], activeScene }
- * scene    { id,name,duration,range[2],background,root[ids],layers{id:layer},actions[],activeAction,blends[],camera,audio[],transition }
+ * scene    { id,name,duration,range[2],auto?,autoRange?,background,root[ids],layers{id:layer},actions[],activeAction,blends[],camera,audio[],transition }
  * layer    { id,name,kind,visible,locked,opacity,blend,x,y,rot,sx,sy,skew,pivot,anchor,parent,fx[],mask,clip,matte,isMatte,parallax,role, ...khusus kind }
  *   kind: image | raster | vector | text | group | armature | adjustment | particles | null
  * action   { id,name,length,loop,tracks{path:[{f,v,i,e}]},markers[] }
@@ -14,12 +14,12 @@ export const FORMAT_VERSION = 1;
 export const BLEND_MODES = ['source-over', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity', 'lighter'];
 export const BLEND_LABELS = { 'source-over': 'Normal', lighter: 'Tambah (Add)' };
 
-export function newProject({ name = 'Proyek Baru', width = 1280, height = 720, fps = 24, duration = 120 } = {}) {
-  const sc = newScene({ name: 'Scene 1', width, height, duration });
+export function newProject({ name = 'Proyek Baru', width = 1280, height = 720, fps = 24, duration = 120, auto = false } = {}) {
+  const sc = newScene({ name: 'Scene 1', width, height, duration, auto });
   return {
     format: 'kopeproject', version: FORMAT_VERSION, id: uid('prj'),
     meta: { name, created: Date.now(), modified: Date.now(), author: '' },
-    settings: { width, height, fps },
+    settings: { width, height, fps, render: { quality: 'hd', engine: 'auto', res: 'project' } },
     assets: {}, scenes: [sc], activeScene: sc.id,
   };
 }
@@ -28,10 +28,10 @@ export function newAction(name = 'Aksi', length = 120) {
   return { id: uid('act'), name, length, loop: false, tracks: {}, markers: [] };
 }
 
-export function newScene({ name = 'Scene', width = 1280, height = 720, duration = 120 } = {}) {
+export function newScene({ name = 'Scene', width = 1280, height = 720, duration = 120, auto = false } = {}) {
   const act = newAction('Aksi 1', duration);
   return {
-    id: uid('sc'), name, duration, range: [0, duration - 1],
+    id: uid('sc'), name, duration, range: [0, duration - 1], ...(auto ? { auto: true, autoRange: true } : {}),
     background: { mode: 'color', color: '#ffffff', color2: '#8aa4ff', angle: 90 },
     root: [], layers: {},
     actions: [act], activeAction: act.id, blends: [],
@@ -91,5 +91,5 @@ export function newAudioClip(assetId, name, dur) {
 
 export const RESOLUTIONS = [
   { n: '1920×1080 (Full HD)', w: 1920, h: 1080 }, { n: '1280×720 (HD)', w: 1280, h: 720 }, { n: '854×480 (SD)', w: 854, h: 480 },
-  { n: '1080×1920 (Vertikal 9:16)', w: 1080, h: 1920 }, { n: '1080×1080 (Persegi)', w: 1080, h: 1080 }, { n: '3840×2160 (4K)', w: 3840, h: 2160 }, { n: '640×360', w: 640, h: 360 },
+  { n: '1080×1920 (Vertikal 9:16)', w: 1080, h: 1920 }, { n: '1080×1080 (Persegi)', w: 1080, h: 1080 }, { n: '3840×2160 (4K)', w: 3840, h: 2160 }, { n: '2560×1440 (QHD)', w: 2560, h: 1440 }, { n: '4096×2160 (4K DCI)', w: 4096, h: 2160 }, { n: '640×360', w: 640, h: 360 },
 ];

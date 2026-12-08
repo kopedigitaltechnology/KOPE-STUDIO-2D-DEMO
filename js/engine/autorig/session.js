@@ -16,6 +16,7 @@ import { buildMotion, motionToAction } from './motion.js';
 import { restWorlds, solvePose, deformMesh, cloneRig, addBone, removeBone, reparent, setBoneFromWorld } from '../rig.js';
 import { replaceBoneWeights } from '../mesh.js';
 import { M } from '../../core/util.js';
+import { STYLES, sessionOptsFor, detectStyle as detectArtStyle } from './styles.js';
 
 export const STAGES = ['import', 'analyze', 'separate', 'bones', 'mesh', 'weights', 'test', 'apply'];
 export const STAGE_LABEL = { import: 'Impor', analyze: 'Analisis', separate: 'Pisah layer', bones: 'Bone', mesh: 'Mesh', weights: 'Bobot', test: 'Tes rig', apply: 'Terapkan' };
@@ -152,8 +153,8 @@ export class AutoRigSession {
   async generateBones(o = {}) {
     return this._run('bones', async () => {
       this._need('separate', 'pisah layer'); this._p('bones', 0.2, 'Membuat hierarki bone'); await tick();
-      const hair = o.hair ?? this.opts.hair ?? 0, skirt = o.skirt ?? this.opts.skirt ?? (this.mode === 'png' ? !!(this.analysis?.skirt || this.analysis?.lm?.torso?.hemY != null) : this.layers.some((L) => (L.part || L.key) === 'skirt')); const facing = (o.facing && o.facing !== 'auto' ? o.facing : this.opts.facing) || 'front'; Object.assign(this.opts, { hair, skirt, facing: facing === 'auto' ? 'front' : facing, ik: o.ik !== false, face: o.face !== false });
-      const rd = buildRigFromLandmarks(this.lm, { facing, ik: o.ik !== false, face: o.face === false ? null : this._faceInfo(), hair, skirt }); this.rigData = rd; this._resolveFreeBones();
+      const hair = o.hair ?? this.opts.hair ?? 0, skirt = o.skirt ?? this.opts.skirt ?? (this.mode === 'png' ? !!(this.analysis?.skirt || this.analysis?.lm?.torso?.hemY != null) : this.layers.some((L) => (L.part || L.key) === 'skirt')); const facing = (o.facing && o.facing !== 'auto' ? o.facing : this.opts.facing) || 'front'; const ik = (o.ik ?? this.opts.ik) !== false, face = (o.face ?? this.opts.face) !== false; Object.assign(this.opts, { hair, skirt, facing: facing === 'auto' ? 'front' : facing, ik, face });
+      const rd = buildRigFromLandmarks(this.lm, { facing, ik, face: face ? this._faceInfo() : null, hair, skirt }); this.rigData = rd; this._resolveFreeBones();
       const issues = validateRig(rd.rig); for (const i of issues) this._warn('Rig: ' + i); this.items = null; this.done.bones = true; this.done.mesh = false; this.done.weights = false; this.done.test = false; this.report = null; this._p('bones', 1, `${rd.rig.order.length} bone`);
       return { bones: rd.rig.order.length, iks: rd.rig.iks.length, controllers: rd.rig.controllers.length, issues };
     });
@@ -169,7 +170,7 @@ export class AutoRigSession {
   // ---------- 5. mesh ----------
   async generateMesh(o = {}) {
     return this._run('mesh', async () => {
-      this._need('bones', 'buat bone'); const { rig, ids } = this.rigData; const W = restWorlds(rig), H = this.H(); const dens = o.density ?? this.rec.density; this.items = []; let nv = 0, nt = 0; const t0 = performance.now(); let i = 0;
+      this._need('bones', 'buat bone'); const { rig, ids } = this.rigData; const W = restWorlds(rig), H = this.H(); const dens = o.density ?? this.opts.density ?? this.rec.density; this.items = []; let nv = 0, nt = 0; const t0 = performance.now(); let i = 0;
       for (const L of this.layers) {
         this._p('mesh', i / this.layers.length, 'Mesh: ' + (L.label || L.key)); const mesh = this._meshItem(L, W, H, dens);
         this.items.push({ spec: L, key: L.key, mesh, Lm: M.translate(L.x, L.y) }); nv += mesh.v.length / 2; nt += mesh.t.length / 3; if (++i % this.rec.yieldEvery === 0) await tick();
@@ -183,7 +184,7 @@ export class AutoRigSession {
   _weightItem(it, W, H, o = {}) {
     const { rig, ids } = this.rigData; const L = it.spec; const bs = this._boneSet(L); const primary = ids[bs.names[0]] || ids[L.bone]; const names = bs.names.filter((n) => ids[n]); let fb = 0;
     try {
-      if (bs.mode === 'smooth') autoWeightsSmooth(it.mesh, it.Lm, rig, W, { boneIds: names.map((n) => ids[n]), delta: Math.max(8, H * 0.04), smooth: o.smooth ?? 3 });
+      if (bs.mode === 'smooth') autoWeightsSmooth(it.mesh, it.Lm, rig, W, { boneIds: names.map((n) => ids[n]), delta: Math.max(8, H * 0.04), smooth: o.smooth ?? this.opts.smooth ?? 3 });
       else computePartWeights(it.mesh, it.Lm, rig, W, primary, names.slice(1).map((n) => ids[n]), partWeightParams({ thick: L.thick, group: L.group }, H));
     } catch (e) { fb = 1; this._warn(`Bobot "${L.label || L.key}" gagal (${e.message}); dipakai bobot kaku ke bone utama.`); it.mesh.w = it.mesh.w.map(() => [primary, 1]); }
     // jaring pengaman: vertex tanpa bobot -> bone utama
@@ -206,7 +207,7 @@ export class AutoRigSession {
   async remeshLayer(key, o = {}) {
     return this._run('mesh', async () => {
       this._need('mesh', 'buat mesh'); const it = this.items.find((x) => x.key === key); if (!it) throw new StageError('mesh', 'Layer tidak ditemukan: ' + key); const { rig } = this.rigData; const W = restWorlds(rig), H = this.H();
-      it.mesh = this._meshItem(it.spec, W, H, o.density ?? this.rec.density); let rew = false; if (this.done.weights) { this._weightItem(it, W, H, o); rew = true; }
+      it.mesh = this._meshItem(it.spec, W, H, o.density ?? this.opts.density ?? this.rec.density); let rew = false; if (this.done.weights) { this._weightItem(it, W, H, o); rew = true; }
       this.done.test = false; this.report = null; return { vertices: it.mesh.v.length / 2, triangles: it.mesh.t.length / 3, reweighted: rew };
     });
   }
@@ -302,12 +303,25 @@ export class AutoRigSession {
     if (this.layers) { await this.generateMesh(); await this.autoWeight(); } return { bones: j.rig.order.length, layersRebuilt: !!this.layers };
   }
 
+  // ---------- gaya seni (opsional; tanpa memilih gaya perilaku sesi tidak berubah) ----------
+  /** saran gaya dari gambar sumber (heuristik; BUKAN model terlatih). @returns {id, confidence, metrics, reason} */
+  detectStyle() { if (!this.src) throw new StageError('import', 'Belum ada gambar.'); const r = detectArtStyle(this.src); this._note(`Saran gaya: ${r.id} (${Math.round(r.confidence * 100)}%)`); return r; }
+  /** pilih gaya: mengatur kerapatan mesh, haluskan bobot, dan template rig (IK/rambut/wajah). Tahap hilir yang terdampak dibatalkan. null = kembali ke bawaan. */
+  applyStyle(id, { invalidate = true } = {}) {
+    if (id == null || id === '' || id === 'none') { for (const k of ['style', 'density', 'smooth']) delete this.opts[k]; if (invalidate) this._invalidate('mesh'); return null; }
+    const st = STYLES[id]; if (!st) throw new StageError('import', 'Gaya tidak dikenal: ' + id);
+    const so = sessionOptsFor(id), rigChanged = this.opts.ik !== so.ik || this.opts.face !== so.face || (this.opts.hair ?? 0) !== so.hair;
+    Object.assign(this.opts, { style: id, density: so.density, smooth: so.smooth, ik: so.ik, hair: so.hair, face: so.face });
+    if (invalidate) { if (rigChanged && this.done.bones) this._invalidate('bones'); else this._invalidate('mesh'); }
+    this._note(`Gaya: ${st.label}`); return st;
+  }
+
   // ---------- terapkan ----------
   /** rencana penerapan (tanpa DOM) untuk apply.js. */
   plan() {
     if (!this.done.weights) throw new StageError('weights', 'Bobot belum dibuat.'); const { rig, ids, names, ctl } = this.rigData; const dim = this.mode === 'psd' ? [this.P.flat.width, this.P.flat.height] : [this.src.w, this.src.h];
     const layers = this.items.map((it) => ({ key: it.spec.key, part: it.spec.part || it.spec.key, label: it.spec.label || it.spec.key, z: it.spec.z, x: it.spec.x, y: it.spec.y, w: it.spec.w, h: it.spec.h, img: it.spec.img, boneId: ids[it.spec.bone] || null, boneName: it.spec.bone, mesh: it.mesh, visible: it.spec.visible !== false, opacity: it.spec.opacity ?? 1, blend: it.spec.blend || 'source-over' }));
-    layers.sort((a, b) => a.z - b.z); return { name: this.name, mode: this.mode, size: dim, H: this.H(), rig: cloneRig(rig), ids, names, ctl, layers, ignored: this.ignored, facing: this.opts.facing, report: this.report, warnings: [...this.warnings] };
+    layers.sort((a, b) => a.z - b.z); return { name: this.name, mode: this.mode, size: dim, H: this.H(), rig: cloneRig(rig), ids, names, ctl, layers, ignored: this.ignored, facing: this.opts.facing, style: this.opts.style || null, report: this.report, warnings: [...this.warnings] };
   }
   dispose() { this.resetAll(); }
 }

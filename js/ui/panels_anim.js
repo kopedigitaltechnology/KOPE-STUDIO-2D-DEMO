@@ -3,6 +3,7 @@ import { h, uid, clone, pickFiles, fmtTC, clamp } from '../core/util.js';
 import { App, sc, activeAction, commit, setScene, setFrame, setTool, selLayers, Assets, fps } from '../core/app.js';
 import { bus } from '../core/bus.js';
 import { newAction, newScene } from '../core/model.js';
+import { setAuto as setSceneAuto, fmtLen, sceneLen } from '../core/duration.js';
 import { EASES, EASE_NAMES, INTERP_LABELS, setInterp, addAnticipation, addFollowThrough, applyOverlap, smoothTrack, simplifyTrack, setKey, channelLabel } from '../engine/anim.js';
 import { TRANSITIONS } from '../engine/render.js';
 import { AudioEngine, drawWaveform } from '../engine/audio.js';
@@ -89,15 +90,17 @@ registerPanel({
     const sk = () => { const s = sc(); return [s.id, App.project.scenes.map((x) => x.id + x.name).join(','), s.background.mode, s.camera.enabled, s.camera.follow, s.transition.type, Object.keys(s.layers).length].join('|'); };
     function build() {
       f = form(); body.replaceChildren(); const scene = sc(), P = App.project, cam = scene.camera;
-      body.append(section('Scene', [h('div', { class: 'alist' }, P.scenes.map((s) => h('div', { class: 'arow' + (s.id === scene.id ? ' sel' : ''), onclick: () => setScene(s.id) }, icon('scene', 13), h('span', { class: 'bn' }, s.name), h('small', {}, s.duration + 'f')))),
+      body.append(section('Scene', [h('div', { class: 'alist' }, P.scenes.map((s) => h('div', { class: 'arow' + (s.id === scene.id ? ' sel' : ''), onclick: () => setScene(s.id) }, icon('scene', 13), h('span', { class: 'bn' }, s.name), h('small', {}, sceneLen(s) + 'f' + (s.auto ? ' ⟳' : ''))))),
         h('div', { class: 'btnrow' },
-          button('Baru', () => { const s = newScene({ name: `Scene ${P.scenes.length + 1}`, width: P.settings.width, height: P.settings.height, duration: scene.duration }); P.scenes.push(s); setScene(s.id); commit('Scene baru'); }, { ic: 'plus' }),
+          button('Baru', () => { const s = newScene({ name: `Scene ${P.scenes.length + 1}`, width: P.settings.width, height: P.settings.height, duration: scene.duration, auto: !!scene.auto }); P.scenes.push(s); setScene(s.id); commit('Scene baru'); }, { ic: 'plus' }),
           button('Duplikat', () => { const s = clone(scene); s.id = uid('sc'); s.name = scene.name + ' salinan'; P.scenes.splice(P.scenes.indexOf(scene) + 1, 0, s); setScene(s.id); commit('Duplikat scene'); }, { ic: 'copy' }),
           button('Hapus', async () => { if (P.scenes.length < 2) return toast('Minimal satu scene'); if (!(await confirmBox(`Hapus scene "${scene.name}"?`))) return; const i = P.scenes.indexOf(scene); P.scenes.splice(i, 1); setScene(P.scenes[Math.max(0, i - 1)].id); commit('Hapus scene'); }, { ic: 'trash' })),
         f.add(textField({ label: 'Nama', get: () => scene.name, set: (v) => { scene.name = v || scene.name; } })),
-        S(f, 'Durasi (frame)', () => scene.duration, (v) => { scene.duration = Math.max(1, Math.round(v)); scene.range = [0, scene.duration - 1]; }, { min: 1, max: 100000, step: 1 }),
-        S(f, 'Awal rentang ekspor', () => scene.range?.[0] ?? 0, (v) => { scene.range = [clamp(Math.round(v), 0, scene.duration - 1), scene.range?.[1] ?? scene.duration - 1]; }, { step: 1 }),
-        S(f, 'Akhir rentang ekspor', () => scene.range?.[1] ?? scene.duration - 1, (v) => { scene.range = [scene.range?.[0] ?? 0, clamp(Math.round(v), 0, scene.duration - 1)]; }, { step: 1 })], { key: 'sclist' }));
+        f.add(check({ label: 'Durasi otomatis (ikuti isi animasi)', get: () => !!scene.auto, set: (v) => { setSceneAuto(scene, !!v, fps(), App.frame); setTimeout(() => build(), 0); } })),
+        scene.auto ? h('p', { class: 'hint' }, `Panjang animasi sekarang ${fmtLen((scene.range?.[1] ?? 0) + 1, fps())} — bertambah sendiri saat Anda menambah keyframe/audio atau menggeser playhead ke kanan. Tidak ada batas menit.`) : null,
+        scene.auto ? null : S(f, 'Durasi (frame)', () => scene.duration, (v) => { scene.duration = Math.max(1, Math.round(v)); scene.range = [0, scene.duration - 1]; }, { min: 1, max: 1000000, step: 1 }),
+        S(f, 'Awal rentang ekspor', () => scene.range?.[0] ?? 0, (v) => { if (scene.auto) scene.autoRange = false; scene.range = [clamp(Math.round(v), 0, scene.duration - 1), scene.range?.[1] ?? scene.duration - 1]; }, { step: 1 }),
+        S(f, 'Akhir rentang ekspor', () => scene.range?.[1] ?? scene.duration - 1, (v) => { if (scene.auto) scene.autoRange = false; scene.range = [scene.range?.[0] ?? 0, clamp(Math.round(v), 0, scene.duration - 1)]; }, { step: 1 })], { key: 'sclist' }));
       const bg = scene.background;
       body.append(section('Latar belakang', [f.add(selField({ label: 'Mode', get: () => bg.mode, set: (v) => { bg.mode = v; }, options: [['color', 'Warna'], ['gradient', 'Gradien'], ['transparent', 'Transparan']] })), bg.mode !== 'transparent' ? f.add(colorField({ label: 'Warna', get: () => bg.color, set: (v) => { bg.color = v; } })) : null, bg.mode === 'gradient' ? f.add(colorField({ label: 'Warna 2', get: () => bg.color2, set: (v) => { bg.color2 = v; } })) : null, bg.mode === 'gradient' ? S(f, 'Sudut', () => bg.angle ?? 90, (v) => { bg.angle = v; }, { step: 5, unit: '°' }) : null,
         h('p', { class: 'hint' }, 'Latar depan/belakang: buat grup layer di atas/bawah karakter, lalu atur "Parallax" pada layer (panel Properti).')], { key: 'bg', open: false }));

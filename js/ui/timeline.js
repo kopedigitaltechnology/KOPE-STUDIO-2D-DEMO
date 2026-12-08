@@ -8,6 +8,7 @@ import { h, clamp, clone, rafThrottle, fmtTC } from '../core/util.js';
 import { App, sc, activeAction, commit, touch, setFrame, fps, select, selectCamera, selLayers } from '../core/app.js';
 import { bus } from '../core/bus.js';
 import { newMarker } from '../core/model.js';
+import { growTo, fmtLen } from '../core/duration.js';
 import { moveKeys, deleteKeys, copyKeys, pasteKeys, duplicateKeys, setInterp, scaleKeys, setKey, channelLabel, valueAt, INTERP_LABELS, EASES, EASE_NAMES, allKeyFrames } from '../engine/anim.js';
 import { flatList } from '../engine/layers.js';
 import { drawWaveform } from '../engine/audio.js';
@@ -16,6 +17,7 @@ import { contextMenu, promptBox, toast } from './widgets.js';
 import { icon } from './icons.js';
 import { toggle, seek, scrubTo, stop, range } from './playback.js';
 import { keySelection, unkeySelection, addMarkerHere, invalidate, jumpKey } from './edit.js';
+import { PAL } from './theme.js';
 
 export const TL = { ppf: 12, x0: -2, y0: 0, showAll: false, closed: new Set() };
 App.graphPaths = App.graphPaths || [];
@@ -36,7 +38,7 @@ export const tlOps = {
 };
 
 registerPanel({
-  id: 'timeline', title: 'Timeline', icon: 'timeline', dock: 'bottom', events: ['change', 'frame', 'selection', 'scene', 'play', 'autokey', 'view', 'history'],
+  id: 'timeline', title: 'Timeline', icon: 'timeline', dock: 'bottom', events: ['change', 'frame', 'selection', 'scene', 'play', 'autokey', 'view', 'history', 'theme'],
   build(root) {
     const cv = h('canvas', { class: 'tl-cv', tabindex: 0 }); const wrap = h('div', { class: 'tl-wrap' }, cv); const bar = h('div', { class: 'tl-bar' });
     root.append(bar, wrap); root.classList.add('tl-root');
@@ -48,7 +50,7 @@ registerPanel({
     // ---------- toolbar ----------
     const B = (ic, tip, fn, cls = '') => { const b = h('button', { class: 'ibtn ' + cls, tip, type: 'button', onclick: fn }, icon(ic, 16)); return b; };
     const playB = B('play', 'Putar / jeda (Spasi)', () => toggle());
-    const frameIn = h('input', { type: 'number', class: 'mini tl-frame', step: 1, min: 0 }); frameIn.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') frameIn.blur(); }); frameIn.addEventListener('change', () => seek(clamp(parseInt(frameIn.value) || 0, 0, sc().duration - 1)));
+    const frameIn = h('input', { type: 'number', class: 'mini tl-frame', step: 1, min: 0 }); frameIn.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') frameIn.blur(); }); frameIn.addEventListener('change', () => seek(parseInt(frameIn.value) || 0)); // seek→setFrame: pada durasi otomatis, timeline memanjang sendiri
     const tc = h('span', { class: 'tl-tc' });
     const fpsSel = h('select', { class: 'mini', tip: 'Frame per detik' }, [12, 24, 30, 60].map((v) => h('option', { value: v }, v + ' fps')).concat([h('option', { value: 'c' }, 'kustom')]));
     fpsSel.addEventListener('change', async () => { let v = fpsSel.value; if (v === 'c') { const r = await promptBox('FPS kustom', String(fps()), 'Frame per detik (1–120):'); v = clamp(parseInt(r) || fps(), 1, 120); } App.project.settings.fps = +v; commit('Ubah FPS'); });
@@ -95,19 +97,19 @@ registerPanel({
       TL.y0 = clamp(TL.y0, 0, Math.max(0, contentH - (H - RULER_H) + 8));
       rows = buildRows();
       if (App.playing) { const px = fx(App.frame); if (px > W - 24 || px < NW) TL.x0 = App.frame - 2; }
-      g.fillStyle = '#0e1420'; g.fillRect(0, 0, W, H);
+      g.fillStyle = PAL.bg; g.fillRect(0, 0, W, H);
       const sel = new Set((App.selKeys || []).map((s) => key(s.path, s.f)));
       // area baris
       g.save(); g.beginPath(); g.rect(0, RULER_H, W, H - RULER_H); g.clip();
       rows.forEach((r, i) => {
         if (r.y + r.h < RULER_H || r.y > H) return;
-        g.fillStyle = r.t === 'head' ? (r.sel ? '#1f2c46' : '#18213a') : r.t === 'audio' || r.t === 'mark' ? '#101828' : i % 2 ? '#0f1626' : '#0d1320'; g.fillRect(0, r.y, W, r.h);
-        g.fillStyle = '#1a2338'; g.fillRect(0, r.y + r.h - 1, W, 1);
+        g.fillStyle = r.t === 'head' ? (r.sel ? PAL.rowHeadSel : PAL.rowHead) : r.t === 'audio' || r.t === 'mark' ? PAL.rowDark : i % 2 ? PAL.rowA : PAL.rowB; g.fillRect(0, r.y, W, r.h);
+        g.fillStyle = PAL.rowSep; g.fillRect(0, r.y + r.h - 1, W, 1);
       });
       // garis frame (di area keys)
       g.save(); g.beginPath(); g.rect(NW, RULER_H, W - NW, H - RULER_H); g.clip();
       const f0 = Math.floor(xf(NW)), f1 = Math.ceil(xf(W)); const step = TL.ppf >= 8 ? 1 : TL.ppf >= 3 ? 5 : 10;
-      g.strokeStyle = '#162036'; g.lineWidth = 1; g.beginPath(); for (let f = Math.max(0, f0 - (f0 % step)); f <= f1; f += step) { const x = Math.round(fx(f)) + 0.5; g.moveTo(x, RULER_H); g.lineTo(x, H); } g.stroke();
+      g.strokeStyle = PAL.gridLine; g.lineWidth = 1; g.beginPath(); for (let f = Math.max(0, f0 - (f0 % step)); f <= f1; f += step) { const x = Math.round(fx(f)) + 0.5; g.moveTo(x, RULER_H); g.lineTo(x, H); } g.stroke();
       // di luar durasi aksi
       const ax = fx(act.length); if (ax < W) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(Math.max(NW, ax), RULER_H, W, H); g.fillStyle = act.loop ? '#34d399' : '#6b7280'; g.fillRect(Math.round(ax), RULER_H, 1, H); }
       for (const r of rows) {
@@ -117,34 +119,34 @@ registerPanel({
           if (x0 + w > NW && x0 < W && w > 2) { g.save(); g.beginPath(); g.rect(Math.max(NW, x0), r.y + 2, Math.min(W, x0 + w) - Math.max(NW, x0), r.h - 4); g.clip(); try { drawWaveform(g, c.asset, x0, r.y + 3, Math.ceil(w), r.h - 6, { trimIn: c.trimIn || 0, trimOut: c.trimOut || 0, pxPerSec: TL.ppf * fps() }); } catch { /* belum siap */ } g.restore(); }
           if (c.muted) { g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(x0, r.y + 2, w, r.h - 4); } }
         else if (r.t === 'head') { const fs = new Set(); for (const p of r.paths) for (const k of act.tracks[p] || []) fs.add(k.f); for (const f of fs) { const x = fx(f); if (x < NW - 8 || x > W + 8) continue; const all = r.paths.filter((p) => act.tracks[p]?.some((k) => k.f === f)); const sl = all.length && all.every((p) => sel.has(key(p, f))); diamond(g, x, cy, null, sl); } }
-        else { const tr = act.tracks[r.path] || []; g.strokeStyle = '#3a4a6a'; g.lineWidth = 2; for (let i = 0; i < tr.length - 1; i++) if (Math.abs(tr[i].v - tr[i + 1].v) < 1e-6) { const a = fx(tr[i].f), b = fx(tr[i + 1].f); if (b > NW && a < W) { g.beginPath(); g.moveTo(a, cy); g.lineTo(b, cy); g.stroke(); } }
+        else { const tr = act.tracks[r.path] || []; g.strokeStyle = PAL.hold; g.lineWidth = 2; for (let i = 0; i < tr.length - 1; i++) if (Math.abs(tr[i].v - tr[i + 1].v) < 1e-6) { const a = fx(tr[i].f), b = fx(tr[i + 1].f); if (b > NW && a < W) { g.beginPath(); g.moveTo(a, cy); g.lineTo(b, cy); g.stroke(); } }
           for (const k of tr) { const x = fx(k.f); if (x < NW - 8 || x > W + 8) continue; diamond(g, x, cy, k, sel.has(key(r.path, k.f))); } }
       }
       // rentang ekspor
       const [ra, rb] = range(); g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(NW, RULER_H, Math.max(0, fx(ra) - NW), H); g.fillRect(fx(rb + 1), RULER_H, W, H);
-      if (drag?.type === 'box') { g.fillStyle = 'rgba(80,140,255,.18)'; g.strokeStyle = '#5b8cff'; const x = Math.min(drag.x0, drag.x1), y = Math.min(drag.y0, drag.y1); g.fillRect(x, y, Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0)); g.strokeRect(x + 0.5, y + 0.5, Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0)); }
+      if (drag?.type === 'box') { g.fillStyle = PAL.boxFill; g.strokeStyle = PAL.accent; const x = Math.min(drag.x0, drag.x1), y = Math.min(drag.y0, drag.y1); g.fillRect(x, y, Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0)); g.strokeRect(x + 0.5, y + 0.5, Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0)); }
       g.restore(); // clip area keys
       // kolom nama
-      g.fillStyle = '#121a2c'; g.fillRect(0, RULER_H, NW, H - RULER_H); g.font = '11px system-ui,sans-serif'; g.textBaseline = 'middle';
+      g.fillStyle = PAL.nameCol; g.fillRect(0, RULER_H, NW, H - RULER_H); g.font = '11px system-ui,sans-serif'; g.textBaseline = 'middle';
       for (const r of rows) {
         if (r.y + r.h < RULER_H || r.y > H) continue; const cy = r.y + r.h / 2; const ind = 6 + (r.depth || 0) * 12;
-        if (r.t === 'head') { g.fillStyle = r.sel ? '#1f2c46' : '#18213a'; g.fillRect(0, r.y, NW, r.h - 1); g.fillStyle = '#9fb3d9'; g.fillText(r.closed ? '▸' : '▾', ind, cy); g.fillStyle = r.sel ? '#ffe08a' : '#e6ecf8'; g.font = 'bold 11px system-ui,sans-serif'; g.fillText(clip(g, r.name, NW - ind - 18), ind + 12, cy); g.font = '11px system-ui,sans-serif'; }
+        if (r.t === 'head') { g.fillStyle = r.sel ? PAL.rowHeadSel : PAL.rowHead; g.fillRect(0, r.y, NW, r.h - 1); g.fillStyle = '#9fb3d9'; g.fillText(r.closed ? '▸' : '▾', ind, cy); g.fillStyle = r.sel ? '#ffe08a' : '#e6ecf8'; g.font = 'bold 11px system-ui,sans-serif'; g.fillText(clip(g, r.name, NW - ind - 18), ind + 12, cy); g.font = '11px system-ui,sans-serif'; }
         else if (r.t === 'chan') { const on = App.graphPaths.includes(r.path); g.fillStyle = on ? '#6ea8ff' : '#aab6cf'; g.fillText(clip(g, r.name, NW - ind - 6), ind, cy); }
         else if (r.t === 'audio') { g.fillStyle = '#5ad1a4'; g.fillText(clip(g, '♪ ' + r.name, NW - 10), 6, cy); }
         else { g.fillStyle = '#ffb020'; g.fillText('⚑ Marker', 6, cy); }
       }
-      g.fillStyle = '#2a3652'; g.fillRect(NW - 1, RULER_H, 1, H - RULER_H);
+      g.fillStyle = PAL.rulerLine; g.fillRect(NW - 1, RULER_H, 1, H - RULER_H);
       g.restore();
       // ruler
-      g.fillStyle = '#141c30'; g.fillRect(0, 0, W, RULER_H); g.fillStyle = '#2a3652'; g.fillRect(0, RULER_H - 1, W, 1);
+      g.fillStyle = PAL.ruler; g.fillRect(0, 0, W, RULER_H); g.fillStyle = PAL.rulerLine; g.fillRect(0, RULER_H - 1, W, 1);
       g.save(); g.beginPath(); g.rect(NW, 0, W - NW, RULER_H); g.clip();
       const lab = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000].find((s) => s * TL.ppf >= 46) || 1000;
-      g.font = '10px system-ui,sans-serif'; g.textBaseline = 'middle'; g.fillStyle = '#8fa0c4'; g.strokeStyle = '#3a4a6a'; g.beginPath();
+      g.font = '10px system-ui,sans-serif'; g.textBaseline = 'middle'; g.fillStyle = PAL.tick; g.strokeStyle = PAL.hold; g.beginPath();
       for (let f = Math.max(0, f0); f <= f1; f++) { const x = Math.round(fx(f)) + 0.5; const major = f % lab === 0; if (!major && TL.ppf < 6) continue; g.moveTo(x, RULER_H - (major ? 11 : 5)); g.lineTo(x, RULER_H - 1); if (major) g.fillText(String(f), x + 3, 9); }
       g.stroke();
-      g.fillStyle = 'rgba(80,160,255,.22)'; g.fillRect(fx(ra), 0, Math.max(2, (rb + 1 - ra) * TL.ppf), 5); g.fillStyle = '#5b8cff'; g.fillRect(fx(ra) - 1, 0, 3, 11); g.fillRect(fx(rb + 1) - 2, 0, 3, 11);
+      g.fillStyle = PAL.rangeFill; g.fillRect(fx(ra), 0, Math.max(2, (rb + 1 - ra) * TL.ppf), 5); g.fillStyle = PAL.accent; g.fillRect(fx(ra) - 1, 0, 3, 11); g.fillRect(fx(rb + 1) - 2, 0, 3, 11);
       g.fillStyle = 'rgba(255,255,255,.07)'; g.fillRect(fx(0), 0, 1, RULER_H); const dx = fx(scene.duration); g.fillRect(dx, 0, 1, RULER_H);
-      g.restore(); g.fillStyle = '#141c30'; g.fillRect(0, 0, NW - 1, RULER_H - 1); g.fillStyle = '#8fa0c4'; g.font = '10px system-ui,sans-serif'; g.textBaseline = 'middle'; g.fillText(clip(g, activeAction().name, NW - 12), 6, RULER_H / 2);
+      g.restore(); g.fillStyle = PAL.ruler; g.fillRect(0, 0, NW - 1, RULER_H - 1); g.fillStyle = PAL.tick; g.font = '10px system-ui,sans-serif'; g.textBaseline = 'middle'; g.fillText(clip(g, activeAction().name, NW - 12), 6, RULER_H / 2);
       // playhead
       const px = fx(App.frame); if (px >= NW - 1 && px <= W) { g.fillStyle = 'rgba(255,84,112,.18)'; g.fillRect(px, RULER_H, Math.max(1, TL.ppf), H); g.fillStyle = '#ff5470'; g.fillRect(Math.round(px), 0, 1.5, H); g.beginPath(); g.moveTo(px - 6, 0); g.lineTo(px + 7, 0); g.lineTo(px + 0.5, 11); g.closePath(); g.fill(); }
     }
@@ -165,7 +167,7 @@ registerPanel({
     // ---------- pointer ----------
     let drag = null, lastTap = { t: 0, x: 0, y: 0 }, lp = null; const ptrs = new Map(); let pinch = null;
     const local = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-    const clampF = (f) => clamp(Math.round(f), 0, sc().duration - 1);
+    const clampF = (f) => { f = Math.round(f); const s = sc(); if (s.auto && f > s.duration - 1 && growTo(s, f, fps())) App.dirty = true; return clamp(f, 0, sc().duration - 1); }; // durasi otomatis: menggeser playhead ke kanan memperpanjang timeline
     cv.addEventListener('pointerdown', (e) => {
       cv.focus({ preventScroll: true }); const [x, y] = local(e); ptrs.set(e.pointerId, { x, y }); cv.setPointerCapture(e.pointerId); clearTimeout(lp);
       if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, ppf: TL.ppf, mx: (a.x + b.x) / 2, f: xf((a.x + b.x) / 2) }; drag = null; return; }
@@ -211,8 +213,8 @@ registerPanel({
       if (!drag) return; if (drag.moved === false || drag.moved === undefined) { if (Math.hypot(x - (drag.x ?? drag.x0 ?? x), y - (drag.y ?? drag.y0 ?? y)) > 4) { drag.moved = true; clearTimeout(lp); } }
       switch (drag.type) {
         case 'scrub': scrubTo(clampF(xf(x))); break;
-        case 'rin': { const s = sc(); s.range = [clamp(Math.round(xf(x)), 0, (s.range?.[1] ?? s.duration - 1)), s.range?.[1] ?? s.duration - 1]; draw(); break; }
-        case 'rout': { const s = sc(); s.range = [s.range?.[0] ?? 0, clamp(Math.round(xf(x)) - 1, (s.range?.[0] ?? 0), s.duration - 1)]; draw(); break; }
+        case 'rin': { const s = sc(); if (s.auto) s.autoRange = false; s.range = [clamp(Math.round(xf(x)), 0, (s.range?.[1] ?? s.duration - 1)), s.range?.[1] ?? s.duration - 1]; draw(); break; }
+        case 'rout': { const s = sc(); if (s.auto) s.autoRange = false; s.range = [s.range?.[0] ?? 0, clamp(Math.round(xf(x)) - 1, (s.range?.[0] ?? 0), s.duration - 1)]; draw(); break; }
         case 'pan': TL.x0 = drag.x0 - (x - drag.x) / TL.ppf; TL.y0 = drag.y0 - (y - drag.y); draw(); break;
         case 'box': drag.x1 = x; drag.y1 = y; draw(); break;
         case 'keys': { if (!drag.moved) break; let df = Math.round((x - drag.x) / TL.ppf); df = Math.max(df, -drag.minF); if (df !== drag.df) { drag.df = df; const act = activeAction(); act.tracks = clone(drag.snap); App.selKeys = moveKeys(act, drag.orig, df); invalidate(); touch(); draw(); } break; }
@@ -247,7 +249,7 @@ registerPanel({
     // ---------- menu konteks ----------
     function ctxMenu(e, x, y) {
       e.preventDefault?.(); const act = activeAction(); const kh = keyHit(x, y); const mh = markerHit(x, y); const ah = audioHit(x, y); const r = rowAt(y);
-      if (mh) { return contextMenu(e.clientX, e.clientY, [{ label: 'Ganti nama marker…', run: async () => { const n = await promptBox('Nama marker', mh.name, 'Nama:'); if (n != null) { mh.name = n || mh.name; commit('Nama marker'); } } }, { label: 'Ganti warna', run: () => { const cs = ['#ffb020', '#ff5470', '#34d399', '#5b8cff', '#c084fc']; mh.color = cs[(cs.indexOf(mh.color) + 1) % cs.length]; commit('Warna marker'); } }, { label: 'Hapus marker', run: () => { act.markers = act.markers.filter((m) => m !== mh); commit('Hapus marker'); } }]); }
+      if (mh) { return contextMenu(e.clientX, e.clientY, [{ label: 'Ganti nama marker…', run: async () => { const n = await promptBox('Nama marker', mh.name, 'Nama:'); if (n != null) { mh.name = n || mh.name; commit('Nama marker'); } } }, { label: 'Ganti warna', run: () => { const cs = ['#ffb020', '#ff5470', '#34d399', PAL.accent, '#c084fc']; mh.color = cs[(cs.indexOf(mh.color) + 1) % cs.length]; commit('Warna marker'); } }, { label: 'Hapus marker', run: () => { act.markers = act.markers.filter((m) => m !== mh); commit('Hapus marker'); } }]); }
       if (ah) { return contextMenu(e.clientX, e.clientY, [{ label: ah.muted ? 'Aktifkan suara' : 'Bisukan', run: () => { ah.muted = !ah.muted; commit('Mute'); } }, { label: 'Hapus klip audio', run: () => { sc().audio = sc().audio.filter((c) => c !== ah); commit('Hapus audio'); } }]); }
       if (kh && !App.selKeys.some((s) => kh.paths.includes(s.path) && s.f === kh.f)) { App.selKeys = kh.paths.map((p) => ({ path: p, f: kh.f })); bus.emit('selection'); draw(); }
       const items = [];
@@ -282,7 +284,7 @@ registerPanel({
     function refresh() {
       const s = sc();
       playB.replaceChildren(icon(App.playing ? 'pause' : 'play', 16)); loopB.classList.toggle('on', !!App.loopPlay); akB.classList.toggle('on', !!App.autokey); onionB.classList.toggle('on', !!App.view.onion); showAllB.classList.toggle('on', TL.showAll);
-      if (document.activeElement !== frameIn) frameIn.value = App.frame; frameIn.max = s.duration - 1; tc.textContent = fmtTC(App.frame, fps()) + ' / ' + s.duration + 'f';
+      if (document.activeElement !== frameIn) frameIn.value = App.frame; if (s.auto) frameIn.removeAttribute('max'); else frameIn.max = s.duration - 1; tc.textContent = fmtTC(App.frame, fps()) + (s.auto ? ' · panjang ' + fmtLen((s.range?.[1] ?? 0) + 1, fps()) + ' (otomatis)' : ' / ' + s.duration + 'f');
       const fp = String(fps()); fpsSel.value = [...fpsSel.options].some((o) => o.value === fp) ? fp : 'c';
       redraw();
     }

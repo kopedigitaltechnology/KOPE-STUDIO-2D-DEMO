@@ -13,9 +13,10 @@ import { App, sc, select } from '../core/app.js';
 import { registerPanel, showPanel } from './dock.js';
 import { section, button, toast, dialog, confirmBox, alertBox, promptBox } from './widgets.js';
 import { icon } from './icons.js';
-import { AR, initAR, run, cancel, stage, importCharacter, importFromLayer, removeBackgroundAI, removeBackgroundColor, resetRig, resetAll, applyRig, setMode, describeCaps, STAGES, STAGE_LABEL } from './autorig_ctx.js';
+import { AR, initAR, run, cancel, stage, importCharacter, importFromLayer, setStyle, detectStyleNow, removeBackgroundAI, removeBackgroundColor, resetRig, resetAll, applyRig, setMode, describeCaps, STAGES, STAGE_LABEL } from './autorig_ctx.js';
 import { Stage, setTool, setSamMask, playMotion, stopMotion, resetPose, setMode as setStageMode } from './autorig_stage.js';
 import { PSD_PART_LIST } from '../engine/autorig/psdmap.js';
+import { STYLES, STYLE_IDS } from '../engine/autorig/styles.js';
 import { MOTIONS, addMotion, autorigArmatures } from '../engine/autorig/apply.js';
 import { saveRigPreset } from '../engine/project.js';
 
@@ -30,7 +31,7 @@ registerPanel({
   id: 'ar_main', only: 'autorig', title: 'Auto Rig', icon: 'magic', dock: 'left', events: [...EV],
   build(root) {
     initAR(); const body = h('div', { class: 'pbody' }); root.append(body); let key = '', barFill = null, barText = null, barBtn = null;
-    const sk = () => { const S = S_(); return S ? [S.mode, JSON.stringify(S.done), !!AR.busy, S.warnings.length, AR.rec?.mode, AR.prefs.mode, !!S.rigData, !!S.srcBeforeBG, S.bg?.transparent, AR.applied?.armId, !!S.report, S.report?.pass].join('|') : 'none'; };
+    const sk = () => { const S = S_(); return S ? [S.mode, JSON.stringify(S.done), !!AR.busy, S.warnings.length, AR.rec?.mode, AR.prefs.mode, AR.prefs.style, S.opts?.style, !!S.rigData, !!S.srcBeforeBG, S.bg?.transparent, AR.applied?.armId, !!S.report, S.report?.pass].join('|') : 'none'; };
     const updBar = () => { if (!barFill) return; const b = AR.busy; barFill.style.width = b ? Math.round((b.frac || 0) * 100) + '%' : '0%'; barText.textContent = b ? `${b.label}: ${b.text || '…'} (${Math.round((b.frac || 0) * 100)}%)` : 'Siap.'; if (barBtn) barBtn.style.display = b ? '' : 'none'; };
     function build() {
       body.replaceChildren(); const S = S_(); barFill = null; if (!S) { body.append(h('div', { class: 'empty' }, 'Memeriksa perangkat…')); return; }
@@ -67,6 +68,12 @@ registerPanel({
       // opsi
       const o = AR.prefs; const sel = (label, opts, get, set) => { const s = h('select', {}, opts.map(([v, t]) => h('option', { value: v }, t))); s.value = get(); s.addEventListener('change', () => { set(s.value); AR.savePrefs(); }); return row(h('label', { class: 'f-label' }, label), s); };
       const chk = (label, get, set, tip) => h('label', { class: 'field check', tip }, h('input', { type: 'checkbox', checked: !!get(), onchange: (e) => { set(e.target.checked); AR.savePrefs(); } }), h('span', {}, label));
+      // gaya seni (opsional): mengatur kerapatan mesh, haluskan bobot, template bone, mutu render
+      { const st = AR.prefs.style ? STYLES[AR.prefs.style] : null; const info = h('p', { class: 'hint', id: 'ar-style-info' }, st ? st.note : 'Pilih gaya agar kerapatan mesh, bobot, template bone, dan mutu render menyesuaikan jenis gambar. Tanpa gaya: perilaku bawaan.');
+        const gs = h('select', { id: 'ar-style' }, [h('option', { value: '' }, 'Bawaan (tanpa gaya)'), ...STYLE_IDS.map((id) => h('option', { value: id }, STYLES[id].label))]); gs.value = AR.prefs.style || ''; gs.disabled = busy; gs.addEventListener('change', () => setStyle(gs.value || null));
+        const det = dis(button('Deteksi gaya dari gambar', async () => { const r = await detectStyleNow(); if (r && r.id) { info.textContent = `Saran: ${STYLES[r.id].short} (keyakinan ${Math.round(r.confidence * 100)}%). ${r.reason} Heuristik sederhana; pilih sendiri bila tidak cocok.`; if (r.confidence >= 0.5) { gs.value = r.id; } } }, { ic: 'magic', cls: 'sm' }), busy || !loaded);
+        const sch = (label, key, tip) => h('label', { class: 'field check', tip }, h('input', { type: 'checkbox', checked: !!AR.prefs[key], onchange: (e) => { AR.prefs[key] = e.target.checked; AR.savePrefs(); } }), h('span', {}, label));
+        body.append(section('Gaya seni', [row(h('label', { class: 'f-label' }, 'Gaya'), gs), row(det), info, sch('Atur mutu render proyek sesuai gaya saat diterapkan', 'styleRender', 'Mengubah Pengaturan proyek → Mutu & Mesin render (satu langkah undo)'), sch('Tambah efek tampilan gaya (adjustment layer)', 'styleLook', 'Grain/sharpen/tilt-shift sesuai gaya; bisa dihapus/diubah di panel Efek')], { key: 'ar_style' })); }
       body.append(section('Opsi rig', [
         sel('Arah karakter', [['auto', 'Otomatis (deteksi tanpa AI)'], ['front', 'Depan'], ['side', 'Samping']], () => o.facing, (v) => { o.facing = v; }),
         sel('Bone rambut', [['0', 'Tidak ada'], ['2', '2 ruas'], ['3', '3 ruas'], ['4', '4 ruas']], () => String(o.hair), (v) => { o.hair = +v; }),

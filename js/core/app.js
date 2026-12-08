@@ -6,6 +6,7 @@
 import { bus } from './bus.js';
 import { uid, makeCanvas, loadImage } from './util.js';
 import { newProject } from './model.js';
+import { growTo, refit } from './duration.js';
 
 export const App = {
   project: newProject(),
@@ -136,6 +137,7 @@ export function touch() {
 }
 /** simpan entri undo bila proyek berubah */
 export function commit(label = 'Edit') {
+  { const s0 = sc(); if (s0?.auto) refit(s0, App.project.settings.fps, App.frame); } // durasi otomatis mengikuti isi
   const snap = JSON.stringify(App.project);
   if (snap === H.last && !H.raster.length) { touch(); return false; }
   H.undo.push({ label, before: H.last, after: snap, rasters: H.raster });
@@ -193,7 +195,8 @@ export function setScene(id) {
   App.frame = 0; bus.emit('scene'); bus.emit('selection'); bus.emit('frame', 0); touch();
 }
 export function setFrame(f, { silent = false } = {}) {
-  const s = sc(); f = Math.max(0, Math.min(s.duration - 1, Math.round(f)));
+  const s = sc(); f = Math.round(f); if (s.auto && f > s.duration - 1 && growTo(s, f, App.project.settings.fps)) { App.dirty = true; bus.emit('duration'); } // durasi otomatis: ujung timeline memanjang sendiri
+  f = Math.max(0, Math.min(s.duration - 1, f));
   if (f === App.frame) return;
   App.frame = f; if (!silent) bus.emit('frame', f);
 }

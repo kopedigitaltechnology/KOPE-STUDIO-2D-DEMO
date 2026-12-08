@@ -52,7 +52,7 @@ export function initTopbar(el) {
 export function initStatus(el) {
   const tool = h('span', { class: 'st-tool' }), pos = h('span', { class: 'st-pos' }), sceneL = h('span', { class: 'st-scene' }), msg = h('span', { class: 'st-msg' });
   el.replaceChildren(tool, h('span', { class: 'spacer' }), msg, pos, sceneL);
-  const upd = () => { const t = Tools[App.tool]; tool.textContent = t ? t.label : ''; const s = sc(); pos.textContent = `Frame ${App.frame}/${s.duration - 1} • ${fmtTC(App.frame, fps())} • ${fps()} fps • ${App.project.settings.width}×${App.project.settings.height}`; sceneL.textContent = s.name + (App.rigMode === 'setup' ? ' • SETUP' : '') + (App.autokey ? ' • AUTO-KEY' : ''); };
+  const upd = () => { const t = Tools[App.tool]; tool.textContent = t ? t.label : ''; const s = sc(); pos.textContent = `Frame ${App.frame}${s.auto ? '' : '/' + (s.duration - 1)} • ${fmtTC(App.frame, fps())} • ${fps()} fps • ${App.project.settings.width}×${App.project.settings.height}`; sceneL.textContent = s.name + (App.rigMode === 'setup' ? ' • SETUP' : '') + (App.autokey ? ' • AUTO-KEY' : ''); };
   for (const e of ['tool', 'frame', 'scene', 'mode', 'autokey', 'change', 'project:replaced']) bus.on(e, upd); upd();
   bus.on('status', (m) => { msg.textContent = m || ''; });
 }

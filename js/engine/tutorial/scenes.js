@@ -2,7 +2,9 @@
  * KOPE STUDIO - tutorial/scenes.js : adegan-adegan proyek tutorial "16:9 60 fps".
  * Semua gerak dibuat dengan fitur software sendiri: rigging + IK, Action siklus (loop), Blend (mix/add), keyframe & kamera.
  */
-import { newScene } from '../../core/model.js';
+import { newScene, newLayer, newFx } from '../../core/model.js';
+import { addLayer } from '../layers.js';
+import { defaultFxParams } from '../effects.js';
 import { setKey } from '../anim.js';
 import { vec, group, E, R, makeCharacter, bake, baseline, addAction, addBlend, Actor, track, smooth, clamp, lerp, rad, deg, kfPose } from './kit.js';
 import { makeCycle, WALK, RUN, breathePose, GROUND } from './gait.js';
@@ -381,3 +383,61 @@ export function sceneRoom() {
 }
 const wpath = (bl) => `blend.${bl.id}.w`;
 function textLayer2(sc, text, x, y, size, name) { return WD2.textLayer(sc, name, text, { x, y, size, weight: '800', fill: '#cfe3ff', opacity: 0, strokeColor: '#1c2a5c', strokeWidth: 3 }); }
+
+// ============================================================ ADEGAN 6 : lari ke kanan, kamera mengikuti
+/** gerak tokoh sepanjang adegan 6: jalan pelan → berlari → melambat; fungsi murni untuk jadwal (dipakai tes) */
+export const RUN_PLAN = { x0: 300, walk: [20, 150], run: [150, 460], slow: [460, 560], wide: 3800 };
+export function sceneRun() {
+  const D = 620; const sc = newScene({ name: '6 · Lari ke kanan (kamera mengikuti)', width: WD.W, height: WD.H, duration: D });
+  const main = sc.actions[0]; main.name = 'Utama'; main.length = D;
+  const P = RUN_PLAN;
+  outdoorBackdrop(sc, main, { dur: D, seed: 41, wide: P.wide });
+  // rambu gerak: lampu & semak tiap ±700 px agar kecepatan kamera terbaca jelas
+  for (let i = 0, x = 700; x < 4900; i++, x += 700) { if (i % 2 === 0) WD.lamp(sc, { x, y: 880, name: `Lampu ${i + 1}` }); else WD.bush(sc, { x: x + 60, y: 884, s: 1 + 0.15 * (i % 3), name: `Semak ${i + 1}` }); }
+  const hero = makeCharacter(sc, { ...HERO, x: P.x0, y: WD.GROUND_Y }); addShadow(sc, hero);
+  const A = rigLife(sc, main, hero, { x: P.x0, face: 1, walk: true, run: true });
+  A.go('Jalan', P.walk[0], P.walk[1], +1, 26); A.go('Lari', P.run[0], P.run[1], +1, 30); A.go('Jalan', P.slow[0], P.slow[1], +1, 40);
+  A.finish(3);
+  // kamera: mengintai sedikit di depan tokoh, dihaluskan (gauss) → "lag" alami; awal & akhir dikunci ke tepi dunia
+  const raw = (f) => Math.max(960, A.xAt(Math.min(D, Math.max(0, f))) + 210); const sg = 14, camPts = [];
+  for (let f = 0; f <= D; f += 6) { let a = 0, w = 0; for (let j = -3 * sg; j <= 3 * sg; j += 3) { const k = Math.exp(-j * j / (2 * sg * sg)); a += raw(f + j) * k; w += k; } camPts.push([f, a / w]); }
+  track(main, 'cam.x', camPts, 'cubic');
+  const caps = [
+    [WD.caption(sc, { text: 'Mulai berjalan', sub: 'Blend "Jalan" naik bertahap · kamera masih diam di awal', name: 'Cap A' }), 8, 142],
+    [WD.caption(sc, { text: 'Lari ke kanan', sub: 'Blend "Lari" · kaki IK + fase melayang · kamera mengikuti (keyframe cam.x dihaluskan)', name: 'Cap B' }), 160, 440],
+    [WD.caption(sc, { text: 'Melambat lalu berhenti', sub: 'Bobot "Lari" turun, "Jalan" mengambil alih, lalu napas (Blend additive)', name: 'Cap C' }), 470, 604],
+  ];
+  caps.forEach(([c, a, b]) => WD.showBetween(main, c, a, b));
+  sc.activeAction = main.id;
+  return { scene: sc, hero, A, camPts };
+}
+
+// ============================================================ ADEGAN 7 : tampilan HD-2D (efek) + render
+export const LOOK_PLAN = { x0: 200, walk: [40, 300], showFrom: 120, showTo: 180 };
+export function sceneLook() {
+  const D = 720; const sc = newScene({ name: '7 · Tampilan HD-2D: efek & render', width: WD.W, height: WD.H, duration: D });
+  const main = sc.actions[0]; main.name = 'Utama'; main.length = D;
+  const P = LOOK_PLAN;
+  outdoorBackdrop(sc, main, { dur: D, seed: 53 });
+  WD.lamp(sc, { x: 360, y: 880, name: 'Lampu kiri' }); WD.lamp(sc, { x: 1700, y: 880, name: 'Lampu kanan' }); WD.bush(sc, { x: 900, y: 884, s: 1.2 }); WD.bench(sc, { x: 1250, y: 884 });
+  const hero = makeCharacter(sc, { ...HERO, x: P.x0, y: WD.GROUND_Y }); addShadow(sc, hero);
+  const A = rigLife(sc, main, hero, { x: P.x0, face: 1, walk: true });
+  A.go('Jalan', P.walk[0], P.walk[1], +1, 26); A.finish(3);
+  // Adjustment layer "Look HD-2D" di atas semua layer gambar (keterangan dibuat sesudahnya → tetap bersih): efek sama seperti panel Efek
+  const adj = newLayer('adjustment', { name: 'Look HD-2D', x: 0, y: 0, opacity: 0 });
+  const mkFx = (type, params) => newFx(type, { ...defaultFxParams(type), ...params });
+  const tilt = mkFx('tiltShift', { focus: 0.62, band: 0.9, blur: 9, angle: 0 });
+  adj.fx = [tilt, mkFx('glow', { radius: 26, intensity: 0.13, passes: 1, color: '#fff2d6' }), mkFx('colorCorrection', { brightness: -0.02, contrast: 0.12, saturation: 0.2 }), mkFx('vignette', { amount: 0.5, size: 0.62 }), mkFx('grain', { amount: 0.08, size: 1, speed: 12 })];
+  addLayer(sc, adj);
+  track(main, `${adj.id}.opacity`, [[0, 0], [P.showFrom, 0], [P.showTo, 1]], 'cubic');
+  track(main, `${adj.id}.fx.${tilt.id}.band`, [[P.showTo, 0.9], [P.showTo + 140, 0.2]], 'cubic'); // zona fokus menyempit → efek miniatur terasa
+  const caps = [
+    [WD.caption(sc, { text: 'Tanpa efek: vektor bersih', sub: 'Layer vektor + rig · belum ada Adjustment layer', name: 'Cap A' }), 8, 112],
+    [WD.caption(sc, { text: 'Adjustment layer "Look HD-2D"', sub: 'Tilt-Shift + Glow + Color Correction + Vignette + Grain · parameter bisa di-keyframe', name: 'Cap B' }), 126, 340],
+    [WD.caption(sc, { text: 'Render: mutu HD / HDR hingga 4K', sub: 'Pengaturan proyek → Render & mesin · ekspor memakai pengaturan yang sama', name: 'Cap C' }), 354, 530],
+    [WD.caption(sc, { text: 'Gambar sendiri? Impor lalu Auto Rig', sub: 'File → Impor gambar → panel Auto Rig → pilih Gaya seni (HD 2D, Vector, Live2D, …)', name: 'Cap D' }), 544, 706],
+  ];
+  caps.forEach(([c, a, b]) => WD.showBetween(main, c, a, b));
+  sc.activeAction = main.id;
+  return { scene: sc, hero, A, adj, tilt };
+}

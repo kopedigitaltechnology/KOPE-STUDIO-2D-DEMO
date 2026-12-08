@@ -27,22 +27,56 @@ export async function canvasToImageLayer(canvas, name, left, top, into = null) {
   return l;
 }
 
-/** Impor beberapa file gambar. opts: {group:boolean, align:'auto'|'center'} */
-export async function importImages(files, { group = true, align = 'auto' } = {}) {
+/** batas sisi terpanjang gambar impor (px) agar memori perangkat aman; di atasnya diperkecil (opsi `limit`) */
+export const IMPORT_LIMITS = [0, 2048, 4096, 8192];
+/** perkecil gambar bila sisi terpanjangnya melebihi `maxLong` (0 = tanpa batas). Mengembalikan File/Blob baru atau yang asli. */
+export async function limitBlob(file, maxLong) {
+  if (!maxLong) return file;
+  let bmp; try { bmp = await Assets.decodeImage(file); } catch { return file; }
+  const w = bmp.naturalWidth || bmp.width, h = bmp.naturalHeight || bmp.height, k = Math.min(1, maxLong / Math.max(w, h)); if (k >= 1) return file;
+  const c = makeCanvas(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))), g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, c.width, c.height);
+  const out = await canvasToBlob(c, 'image/png'); try { out.name = file.name; } catch { /* Blob tanpa name */ } return out;
+}
+/** skala penempatan layer terhadap kanvas proyek. 'auto' = perilaku lama (turun hanya bila >1,5× kanvas). */
+export function fitScale(fit, w, h, pw, ph) {
+  const k = Math.min(pw / w, ph / h);
+  if (fit === 'canvas') return Math.round(Math.min(1, k) * 1000) / 1000;      // muat ke kanvas, tidak diperbesar
+  if (fit === 'cover') return Math.round(Math.max(pw / w, ph / h) * 1000) / 1000; // isi kanvas penuh
+  if (fit === 'original') return 1;
+  return w > pw * 1.5 || h > ph * 1.5 ? Math.round(k * 1000) / 1000 : 1;
+}
+
+/** Impor beberapa file gambar. opts: {group:boolean, align:'auto'|'center', fit:'auto'|'canvas'|'cover'|'original', limit:px} */
+export async function importImages(files, { group = true, align = 'auto', fit = 'auto', limit = 0 } = {}) {
   const scene = sc(); const pw = App.project.settings.width, ph = App.project.settings.height; const layers = [];
-  for (const f of files) {
-    const aid = await Assets.addBlob(f, { name: f.name, type: 'image' }); const m = App.project.assets[aid];
-    const l = newLayer('image', { name: uniqueName(scene, baseName(f)), asset: aid, w: m.w, h: m.h });
+  for (let f of files) {
+    const nm = f.name || 'gambar'; f = await limitBlob(f, limit);
+    const aid = await Assets.addBlob(f, { name: nm, type: 'image' }); const m = App.project.assets[aid];
+    const l = newLayer('image', { name: uniqueName(scene, baseName({ name: nm })), asset: aid, w: m.w, h: m.h });
     l.pivot = { x: m.w / 2, y: m.h / 2 }; l.anchor = { x: m.w / 2, y: m.h / 2 }; layers.push(l);
   }
   const sameSize = layers.every((l) => l.w === layers[0].w && l.h === layers[0].h);
-  for (const l of layers) { l.x = pw / 2; l.y = ph / 2; if (l.w > pw * 1.5 || l.h > ph * 1.5) { const k = Math.min(pw / l.w, ph / l.h); l.sx = l.sy = Math.round(k * 1000) / 1000; } }
+  for (const l of layers) { l.x = pw / 2; l.y = ph / 2; const k = fitScale(fit, l.w, l.h, pw, ph); if (k !== 1) l.sx = l.sy = k; }
   if (align === 'auto' && !sameSize && layers.length > 1) { let x = 0; const tw = layers.reduce((s, l) => s + l.w * l.sx, 0); x = pw / 2 - tw / 2; for (const l of layers) { l.x = x + (l.w * l.sx) / 2; x += l.w * l.sx; } }
   let into = null;
   if (group && layers.length > 1) { const g = newLayer('group', { name: uniqueName(scene, 'Karakter') }); addLayer(scene, g); into = g.id; }
   for (const l of layers) addLayer(scene, l, { into });
   commit('Impor gambar'); touch();
   return { ids: layers.map((l) => l.id), group: into };
+}
+
+/** Buat layer gambar BARU dari aset yang sudah ada di proyek (tanpa menyalin berkas). opts sama dengan importImages (kecuali limit). */
+export function importAssets(assetIds, { group = true, fit = 'auto' } = {}) {
+  const scene = sc(); const pw = App.project.settings.width, ph = App.project.settings.height; const layers = [];
+  for (const id of assetIds) {
+    const m = App.project.assets[id]; if (!m || m.type !== 'image') continue;
+    const l = newLayer('image', { name: uniqueName(scene, baseName({ name: m.name || 'aset' })), asset: id, w: m.w, h: m.h });
+    l.pivot = { x: m.w / 2, y: m.h / 2 }; l.anchor = { x: m.w / 2, y: m.h / 2 }; l.x = pw / 2; l.y = ph / 2; const k = fitScale(fit, m.w, m.h, pw, ph); if (k !== 1) l.sx = l.sy = k; layers.push(l);
+  }
+  if (!layers.length) return { ids: [], group: null };
+  let into = null; if (group && layers.length > 1) { const g = newLayer('group', { name: uniqueName(scene, 'Gambar') }); addLayer(scene, g); into = g.id; }
+  for (const l of layers) addLayer(scene, l, { into });
+  commit('Impor aset'); touch(); return { ids: layers.map((l) => l.id), group: into };
 }
 
 // ---------- SVG ----------

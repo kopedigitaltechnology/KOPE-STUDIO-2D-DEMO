@@ -3,6 +3,7 @@
  * Kompositor layer: transform dunia, mesh/skinning, vektor, teks, partikel, efek, mask, matte, clipping, adjustment layer,
  * kamera (zoom/rotasi/follow/shake/parallax) dan transisi antar scene.
  */
+import { sceneLen } from '../core/duration.js';
 import { M, clamp, lerp, rad, rgba, hexToRgb, rng, noise1, makeCanvas } from '../core/util.js';
 import { layerDrawable } from '../core/app.js';
 import { isContainer } from '../core/model.js';
@@ -10,6 +11,7 @@ import { evaluateScene } from './anim.js';
 import { makeXform, textBlock, worldBBox } from './layers.js';
 import { buildPath2D } from './paths.js';
 import { BufferPool, FX, drawBlurred, FILTER_OK } from './effects.js';
+import { drawMeshHQ } from './hq.js';
 
 export const pool = new BufferPool();
 const ID = [1, 0, 0, 1, 0, 0];
@@ -154,6 +156,8 @@ function drawBitmap(R, ctx, l) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 function drawMesh(R, ctx, l, src) {
+  // mutu HD/Smooth/HDR (opts.q): mesh dihaluskan + rasterizer perangkat lunak. Tanpa opts.q → jalur lama di bawah, tidak berubah.
+  if (R.opts.q && drawMeshHQ(R, ctx, l, src)) return;
   const m = l.mesh, P = R.xf.meshVerts(l.id), B = M.mul(R.base, R.xf.space(l.id)), v = m.v, t = m.t;
   for (let i = 0; i < t.length; i += 3) {
     const a = t[i], b = t[i + 1], c = t[i + 2];
@@ -218,9 +222,9 @@ export function drawParticles(R, ctx, l) {
 export function sceneSequence(project) {
   const out = []; let start = 0;
   project.scenes.forEach((s, i) => {
-    const next = project.scenes[i + 1]; const d = next && s.transition.type !== 'none' ? Math.min(s.transition.duration, s.duration - 1, next.duration - 1) : 0;
-    out.push({ scene: s, start, len: s.duration, overlap: Math.max(0, d), type: s.transition.type });
-    start += s.duration - Math.max(0, d);
+    const next = project.scenes[i + 1]; const d = next && s.transition.type !== 'none' ? Math.min(s.transition.duration, sceneLen(s) - 1, sceneLen(next) - 1) : 0;
+    out.push({ scene: s, start, len: sceneLen(s), overlap: Math.max(0, d), type: s.transition.type });
+    start += sceneLen(s) - Math.max(0, d);
   });
   return { items: out, total: out.length ? out[out.length - 1].start + out[out.length - 1].len : 0 };
 }

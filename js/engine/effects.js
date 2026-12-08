@@ -142,6 +142,13 @@ export const FX = {
     for (let i = 0; i < d.length; i += 4) {
       if (!d[i + 3]) continue; const dist = Math.hypot(d[i] - key[0], d[i + 1] - key[1], d[i + 2] - key[2]); const k = clamp((dist - tol) / soft, 0, 1); d[i + 3] *= k;
       if (k > 0 && spill > 0) { const lim = (d[i + (ki + 1) % 3] + d[i + (ki + 2) % 3]) / 2; if (d[i + ki] > lim) d[i + ki] -= (d[i + ki] - lim) * spill; } } }) },
+  tiltShift: { label: 'Tilt-Shift (miniatur HD-2D)', params: [NUM('focus', 'Posisi fokus', 0.55, 0, 1, 0.01), NUM('band', 'Lebar zona fokus', 0.24, 0.02, 0.9, 0.01), NUM('blur', 'Blur', 6, 0, 60, 0.5), NUM('angle', 'Sudut', 0, -90, 90, 1)], apply(b, p, env) {
+    if (p.blur <= 0) return b; const W = env.pool.w, H = env.pool.h, t = env.pool.get(), m = env.pool.get(); drawBlurred(t, b.canvas, p.blur * env.scale, env);
+    const a = rad(p.angle), L = Math.hypot(W, H) / 2, cx = W / 2, cy = H * clamp(p.focus, 0, 1), fw = clamp((p.band * H) / 4 / L, 0.01, 0.49), sx = Math.sin(a) * L, sy = Math.cos(a) * L;
+    const g = m.ctx.createLinearGradient(cx - sx, cy - sy, cx + sx, cy + sy); g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.5 - fw, 'rgba(0,0,0,0)'); g.addColorStop(0.5 + fw, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,1)');
+    m.ctx.setTransform(1, 0, 0, 1, 0, 0); m.ctx.fillStyle = g; m.ctx.fillRect(0, 0, W, H);
+    t.ctx.setTransform(1, 0, 0, 1, 0, 0); t.ctx.globalCompositeOperation = 'destination-in'; t.ctx.drawImage(m.canvas, 0, 0); t.ctx.globalCompositeOperation = 'source-over';
+    b.ctx.setTransform(1, 0, 0, 1, 0, 0); b.ctx.globalAlpha = 1; b.ctx.globalCompositeOperation = 'source-over'; b.ctx.drawImage(t.canvas, 0, 0); env.pool.release(t); env.pool.release(m); return b; } },
   grain: { label: 'Grain / Noise film', params: [NUM('amount', 'Jumlah', 0.25, 0, 1, 0.01), NUM('size', 'Ukuran butir', 1, 1, 8, 1), NUM('speed', 'Kecepatan animasi', 12, 0, 60, 1), NUM('seed', 'Seed', 1, 0, 999, 1)], apply: (b, p, env) => pixels(b, env, (d, W, H) => {
     const sz = Math.max(1, Math.round(p.size * env.scale)), fr = p.speed > 0 ? Math.floor((env.frame / env.fps) * p.speed) : 0, amp = clamp(p.amount, 0, 1) * 255 * 0.5;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; if (!d[i + 3]) continue; const n = (hash2(Math.floor(x / sz), Math.floor(y / sz), p.seed * 7919 + fr * 104729) - 0.5) * 2 * amp; d[i] += n; d[i + 1] += n; d[i + 2] += n; } }) },

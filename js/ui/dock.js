@@ -129,19 +129,24 @@ function splitter(sp) {
 /** drag tab antar dock */
 function tabDrag(tab, id) {
   let st = null, ghost = null;
-  tab.addEventListener('pointerdown', (e) => { if (e.button) return; st = { x: e.clientX, y: e.clientY, moved: false, dock: tab.closest('[data-dock]').dataset.dock }; try { tab.setPointerCapture(e.pointerId); } catch { /* pointer sintetis */ } });
+  // Layar sentuh: menggeser jari di atas tab = menggulir deretan tab (BUKAN menyeret tab), jadi tidak ada "bayangan biru" berisi nama tab.
+  // Pindah dock di layar sentuh lewat tekan-lama (menu konteks di bawah) — seret-lepas tab hanya untuk mouse/pena.
+  tab.addEventListener('pointerdown', (e) => { if (e.button) return; st = { x: e.clientX, y: e.clientY, moved: false, touch: e.pointerType === 'touch', slid: false, dock: tab.closest('[data-dock]').dataset.dock }; if (!st.touch) { try { tab.setPointerCapture(e.pointerId); } catch { /* pointer sintetis */ } } });
   tab.addEventListener('pointermove', (e) => {
-    if (!st) return; if (!st.moved && Math.hypot(e.clientX - st.x, e.clientY - st.y) > 8) { st.moved = true; ghost = h('div', { class: 'tab-ghost' }, PANELS[id].title); document.body.append(ghost); }
+    if (!st) return;
+    if (st.touch) { if (Math.hypot(e.clientX - st.x, e.clientY - st.y) > 10) st.slid = true; return; } // geser jari: tidak ada bayangan, tidak memilih tab
+    if (!st.moved && Math.hypot(e.clientX - st.x, e.clientY - st.y) > 8) { st.moved = true; ghost = h('div', { class: 'tab-ghost' }, PANELS[id].title); document.body.append(ghost); }
     if (!st.moved) return; ghost.style.left = e.clientX + 8 + 'px'; ghost.style.top = e.clientY + 8 + 'px';
     const t = dockAt(e.clientX, e.clientY); for (const d of ['left', 'right', 'bottom']) els[d].classList.toggle('drop', t === d && t !== st.dock);
   });
   const end = (e) => {
-    if (!st) return; ghost?.remove(); for (const d of ['left', 'right', 'bottom']) els[d].classList.remove('drop');
+    if (!st) return; ghost?.remove(); ghost = null; for (const d of ['left', 'right', 'bottom']) els[d].classList.remove('drop');
+    if (st.touch && st.slid) { st = null; return; } // digeser (menggulir), bukan diketuk
     if (st.moved) { const t = dockAt(e.clientX, e.clientY); if (t && t !== st.dock) moveTab(id, t); }
     else { const d = st.dock; L.active[d] = id; render(); save(); bus.emit('panel:open', id); }
     st = null;
   };
-  tab.addEventListener('pointerup', end); tab.addEventListener('pointercancel', () => { ghost?.remove(); st = null; });
+  tab.addEventListener('pointerup', end); tab.addEventListener('pointercancel', () => { ghost?.remove(); ghost = null; for (const d of ['left', 'right', 'bottom']) els[d].classList.remove('drop'); st = null; });
   tab.addEventListener('contextmenu', (e) => { e.preventDefault(); contextMenu(e.clientX, e.clientY, ['left', 'right', 'bottom'].map((d) => ({ label: 'Pindah ke dock ' + { left: 'kiri', right: 'kanan', bottom: 'bawah' }[d], run: () => moveTab(id, d) }))); });
 }
 function dockAt(x, y) { for (const d of ['left', 'right', 'bottom']) { const el = els[d]; if (el.style.display === 'none') continue; const r = el.getBoundingClientRect(); if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return d; } return null; }

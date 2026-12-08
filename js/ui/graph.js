@@ -13,6 +13,7 @@ import { scrubTo, stop } from './playback.js';
 import { invalidate } from './edit.js';
 import { tlOps } from './timeline.js';
 import { run } from './commands.js';
+import { PAL } from './theme.js';
 
 const COLORS = ['#ff6b81', '#4cc9f0', '#ffd166', '#7ee081', '#c792ea', '#ff9f43', '#5eead4', '#f472b6'];
 const PAD_L = 52, RUL = 20;
@@ -41,7 +42,7 @@ export function ownPaths() {
 export const speedAt = (tr, f) => evalTrack(tr, f + 0.5) - evalTrack(tr, f - 0.5);
 
 registerPanel({
-  id: 'graph', title: 'Graph', icon: 'dope', dock: 'bottom', events: ['change', 'frame', 'selection', 'scene', 'graph', 'history', 'autokey', 'mode'],
+  id: 'graph', title: 'Graph', icon: 'dope', dock: 'bottom', events: ['change', 'frame', 'selection', 'scene', 'graph', 'history', 'autokey', 'mode', 'theme'],
   build(root) {
     const cv = h('canvas', { class: 'tl-cv', tabindex: 0 }); const wrap = h('div', { class: 'tl-wrap' }, cv); const bar = h('div', { class: 'tl-bar' }); const chips = h('div', { class: 'gchips' });
     root.append(bar, chips, wrap); root.classList.add('tl-root');
@@ -86,23 +87,23 @@ registerPanel({
     function draw() {
       if (!W || !H) return; const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); paths = shownPaths(); const act = activeAction(), sig = paths.join(',') + '|' + act.id;
       if (sig !== G.sig) { G.sig = sig; if (paths.length) { fit(); return; } }
-      g.fillStyle = '#0e1420'; g.fillRect(0, 0, W, H);
-      if (!paths.length) { g.fillStyle = '#7d8aa8'; g.font = '12px system-ui,sans-serif'; g.textAlign = 'center'; g.fillText('Pilih layer/kanal yang punya keyframe untuk melihat kurvanya.', W / 2, H / 2); g.textAlign = 'left'; return; }
+      g.fillStyle = PAL.bg; g.fillRect(0, 0, W, H);
+      if (!paths.length) { g.fillStyle = PAL.muted; g.font = '12px system-ui,sans-serif'; g.textAlign = 'center'; g.fillText('Pilih layer/kanal yang punya keyframe untuk melihat kurvanya.', W / 2, H / 2); g.textAlign = 'left'; return; }
       // grid
       g.font = '10px system-ui,sans-serif'; g.textBaseline = 'middle';
       const vs = niceStep(((H - RUL) / G.ppv) / 6), vmin = yv(H), vmax = yv(RUL);
-      g.lineWidth = 1; for (let v = Math.ceil(vmin / vs) * vs; v <= vmax; v += vs) { const y = Math.round(fy(v)) + 0.5; g.strokeStyle = Math.abs(v) < 1e-9 ? '#2d3b5c' : '#162036'; g.beginPath(); g.moveTo(PAD_L, y); g.lineTo(W, y); g.stroke(); g.fillStyle = '#7d8aa8'; g.fillText(+v.toFixed(3) + '', 4, y); }
+      g.lineWidth = 1; for (let v = Math.ceil(vmin / vs) * vs; v <= vmax; v += vs) { const y = Math.round(fy(v)) + 0.5; g.strokeStyle = Math.abs(v) < 1e-9 ? PAL.gridZero : PAL.gridLine; g.beginPath(); g.moveTo(PAD_L, y); g.lineTo(W, y); g.stroke(); g.fillStyle = PAL.muted; g.fillText(+v.toFixed(3) + '', 4, y); }
       const fs = [1, 2, 5, 10, 20, 50, 100, 200, 500].find((s) => s * G.ppf >= 50) || 500; g.textBaseline = 'middle';
-      for (let f = Math.max(0, Math.ceil(xf(PAD_L) / fs) * fs); f <= xf(W); f += fs) { const x = Math.round(fx(f)) + 0.5; g.strokeStyle = '#162036'; g.beginPath(); g.moveTo(x, RUL); g.lineTo(x, H); g.stroke(); g.fillStyle = '#7d8aa8'; g.fillText(String(f), x + 3, 9); }
-      g.fillStyle = '#141c30'; g.fillRect(0, 0, W, RUL - 1); g.fillStyle = '#2a3652'; g.fillRect(0, RUL - 1, W, 1);
-      g.fillStyle = '#7d8aa8'; for (let f = Math.max(0, Math.ceil(xf(PAD_L) / fs) * fs); f <= xf(W); f += fs) g.fillText(String(f), fx(f) + 3, 9);
+      for (let f = Math.max(0, Math.ceil(xf(PAD_L) / fs) * fs); f <= xf(W); f += fs) { const x = Math.round(fx(f)) + 0.5; g.strokeStyle = PAL.gridLine; g.beginPath(); g.moveTo(x, RUL); g.lineTo(x, H); g.stroke(); g.fillStyle = PAL.muted; g.fillText(String(f), x + 3, 9); }
+      g.fillStyle = PAL.ruler; g.fillRect(0, 0, W, RUL - 1); g.fillStyle = PAL.rulerLine; g.fillRect(0, RUL - 1, W, 1);
+      g.fillStyle = PAL.muted; for (let f = Math.max(0, Math.ceil(xf(PAD_L) / fs) * fs); f <= xf(W); f += fs) g.fillText(String(f), fx(f) + 3, 9);
       g.save(); g.beginPath(); g.rect(PAD_L, RUL, W - PAD_L, H - RUL); g.clip();
       const sel = new Set((App.selKeys || []).map((s) => s.path + '|' + s.f));
       const speedMode = App.graphMode === 'speed';
       if (speedMode) {
         for (const p of paths) { const tr = keysOf(p), col = colorOf(p); if (!tr.length) continue; g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); let first = true; for (let x = PAD_L; x <= W; x += 2) { const f = xf(x); const y = fy(f < tr[0].f || f > tr[tr.length - 1].f ? 0 : speedAt(tr, f)); first ? g.moveTo(x, y) : g.lineTo(x, y); first = false; } g.stroke();
           g.fillStyle = col; for (const k of tr) { const x = fx(k.f); if (x >= PAD_L && x <= W) { g.beginPath(); g.arc(x, fy(0), 3, 0, 6.2832); g.fill(); } } }
-        g.fillStyle = '#7d8aa8'; g.font = '11px system-ui,sans-serif'; g.textAlign = 'right'; g.fillText('Kecepatan (nilai/frame) — mode lihat; kembali ke "Nilai" untuk mengedit', W - 8, RUL + 12); g.textAlign = 'left';
+        g.fillStyle = PAL.muted; g.font = '11px system-ui,sans-serif'; g.textAlign = 'right'; g.fillText('Kecepatan (nilai/frame) — mode lihat; kembali ke "Nilai" untuk mengedit', W - 8, RUL + 12); g.textAlign = 'left';
       }
       for (const p of speedMode ? [] : paths) {
         const tr = keysOf(p), col = colorOf(p); if (!tr.length) continue; g.strokeStyle = col; g.lineWidth = 2; g.beginPath();
@@ -113,10 +114,10 @@ registerPanel({
       // handle bezier (segmen yang salah satu ujungnya terpilih)
       for (const p of speedMode ? [] : paths) {
         const tr = keysOf(p), col = colorOf(p);
-        for (let i = 0; i < tr.length - 1; i++) { const a = tr[i], b = tr[i + 1]; if (a.i !== 'bezier') continue; if (!sel.has(p + '|' + a.f) && !sel.has(p + '|' + b.f)) continue; const hs = handlePts(a, b); g.strokeStyle = col; g.globalAlpha = 0.7; g.lineWidth = 1; g.beginPath(); g.moveTo(fx(a.f), fy(a.v)); g.lineTo(hs[0], hs[1]); g.moveTo(fx(b.f), fy(b.v)); g.lineTo(hs[2], hs[3]); g.stroke(); g.globalAlpha = 1; for (const [hx, hy] of [[hs[0], hs[1]], [hs[2], hs[3]]]) { g.beginPath(); g.arc(hx, hy, 5, 0, 6.2832); g.fillStyle = '#0e1420'; g.fill(); g.strokeStyle = col; g.lineWidth = 2; g.stroke(); } }
+        for (let i = 0; i < tr.length - 1; i++) { const a = tr[i], b = tr[i + 1]; if (a.i !== 'bezier') continue; if (!sel.has(p + '|' + a.f) && !sel.has(p + '|' + b.f)) continue; const hs = handlePts(a, b); g.strokeStyle = col; g.globalAlpha = 0.7; g.lineWidth = 1; g.beginPath(); g.moveTo(fx(a.f), fy(a.v)); g.lineTo(hs[0], hs[1]); g.moveTo(fx(b.f), fy(b.v)); g.lineTo(hs[2], hs[3]); g.stroke(); g.globalAlpha = 1; for (const [hx, hy] of [[hs[0], hs[1]], [hs[2], hs[3]]]) { g.beginPath(); g.arc(hx, hy, 5, 0, 6.2832); g.fillStyle = PAL.bg; g.fill(); g.strokeStyle = col; g.lineWidth = 2; g.stroke(); } }
       }
-      if (!speedMode) for (const p of paths) for (const k of keysOf(p)) { const x = fx(k.f), y = fy(k.v); if (x < PAD_L - 8 || x > W + 8) continue; const s = sel.has(p + '|' + k.f); g.beginPath(); g.rect(x - 4.5, y - 4.5, 9, 9); g.fillStyle = s ? '#ffd166' : colorOf(p); g.fill(); g.lineWidth = 1.2; g.strokeStyle = s ? '#fff' : '#0e1420'; g.stroke(); }
-      if (drag?.type === 'box') { g.fillStyle = 'rgba(80,140,255,.18)'; g.strokeStyle = '#5b8cff'; const x = Math.min(drag.x0, drag.x1), y = Math.min(drag.y0, drag.y1), w = Math.abs(drag.x1 - drag.x0), hh = Math.abs(drag.y1 - drag.y0); g.fillRect(x, y, w, hh); g.strokeRect(x + 0.5, y + 0.5, w, hh); }
+      if (!speedMode) for (const p of paths) for (const k of keysOf(p)) { const x = fx(k.f), y = fy(k.v); if (x < PAD_L - 8 || x > W + 8) continue; const s = sel.has(p + '|' + k.f); g.beginPath(); g.rect(x - 4.5, y - 4.5, 9, 9); g.fillStyle = s ? '#ffd166' : colorOf(p); g.fill(); g.lineWidth = 1.2; g.strokeStyle = s ? '#fff' : PAL.bg; g.stroke(); }
+      if (drag?.type === 'box') { g.fillStyle = PAL.boxFill; g.strokeStyle = PAL.accent; const x = Math.min(drag.x0, drag.x1), y = Math.min(drag.y0, drag.y1), w = Math.abs(drag.x1 - drag.x0), hh = Math.abs(drag.y1 - drag.y0); g.fillRect(x, y, w, hh); g.strokeRect(x + 0.5, y + 0.5, w, hh); }
       g.restore();
       const px = fx(App.frame); if (px >= PAD_L) { g.fillStyle = '#ff5470'; g.fillRect(Math.round(px), 0, 1.5, H); g.beginPath(); g.moveTo(px - 5, 0); g.lineTo(px + 6, 0); g.lineTo(px + 0.5, 9); g.closePath(); g.fill(); }
     }

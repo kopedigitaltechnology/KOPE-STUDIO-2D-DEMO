@@ -11,12 +11,15 @@ import { icon } from './icons.js';
 import { dialog, toast, confirmBox, alertBox, promptBox, contextMenu, prefGet, prefSet } from './widgets.js';
 import { Tutorial, openGuide } from './tutorial.js';
 import * as Tour from './tour.js';
+import { Orient } from './orient.js';
+import { themePicker } from './theme.js';
+import { homeSpec, MAX_FPS } from '../core/homespec.js';
+export { homeSpec, MAX_FPS };
 import { LESSONS, REF_LESSONS, PATH, lessonById, PRACTICE, isPractice, uniqueName } from './tour_content.js';
 import { listProjectsLite, openProject, deleteProject, createProject as saveNewProject, saveProject, flushProject, renameProject, duplicateProject, isListed, newProjectFresh, importProjectFile, openBuiltProject, checkRecovery, recoverAutosave, discardAutosave } from '../engine/project.js';
 
 export const DEV_NAME = 'kopedigitaltechnology.my.id';
 export const DEV_URL = 'https://kopedigitaltechnology.my.id'; // tautan NAVIGASI saja (lihat NAV_ONLY di tools/audit.mjs); bukan koneksi data, tidak ada di CSP connect-src
-export const MAX_FPS = 120;
 export const FPS_CHOICES = [12, 24, 30, 60, 90, 120];
 export const RATIOS = [
   { id: '16:9', d: 'Lanskap · YouTube, TV', sizes: [[854, 480], [1280, 720], [1920, 1080], [3840, 2160]], def: 2 },
@@ -29,22 +32,11 @@ export const RATIOS = [
 ];
 const SIZE_NAME = { 480: 'SD', 720: 'HD', 960: '', 1080: 'Full HD', 2160: '4K' };
 
-/** validasi & normalisasi isian beranda → spesifikasi proyek (murni; dites di Node). Dimensi dibuat genap (kebutuhan encoder video). */
-export function homeSpec({ name = '', w = 1920, hgt = 1080, fps = 30, seconds = 10 } = {}) {
-  const num = (v) => (typeof v === 'number' ? v : parseFloat(String(v).replace(',', '.')));
-  const W = Math.round(num(w)), H = Math.round(num(hgt)), F = Math.round(num(fps)), S = num(seconds);
-  if (!Number.isFinite(W) || !Number.isFinite(H) || W < 16 || H < 16 || W > 8192 || H > 8192) return { error: 'Ukuran harus antara 16 dan 8192 piksel.' };
-  if (!Number.isFinite(F) || F < 1 || F > MAX_FPS) return { error: `FPS harus antara 1 dan ${MAX_FPS}.` };
-  if (!Number.isFinite(S) || S < 1 || S > 600) return { error: 'Durasi harus antara 1 dan 600 detik.' };
-  const even = (n) => n - (n % 2);
-  return { name: String(name).trim().slice(0, 80) || 'Proyek Baru', width: even(W), height: even(H), fps: F, duration: Math.max(1, Math.round(S * F)) };
-}
-
 const when = (t) => new Date(t).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+const st = { name: 'Proyek Baru', ratio: '16:9', sizeIdx: 2, cw: 1920, ch: 1080, fps: 30, tutThumb: '' };
+
 let cfg = { run: () => {}, goWorkspace: () => {} };
 let el = null, entered = false, pendingRec = null;
-const st = { name: 'Proyek Baru', ratio: '16:9', sizeIdx: 2, cw: 1920, ch: 1080, fps: 30, seconds: 10, tutThumb: '' };
-
 export const configure = (o) => { cfg = { ...cfg, ...o }; };
 export const isOpen = () => !!el?.classList.contains('show');
 
@@ -70,14 +62,20 @@ export function appSettingsDialog() {
   const sec = (t, ...kids) => h('section', { class: 'set-sec' }, h('h5', {}, t), ...kids);
   const row = (label, ...els) => h('div', { class: 'drow' }, h('label', {}, label), h('div', { class: 'dctl' }, ...els));
   const homeChk = h('input', { type: 'checkbox' }); homeChk.checked = prefGet('home.show', true) !== false; homeChk.addEventListener('change', () => prefSet('home.show', homeChk.checked));
+  const oc = Orient.getCfg(); const guardChk = h('input', { type: 'checkbox', 'data-act': 'orient-guard' }), autoChk = h('input', { type: 'checkbox', 'data-act': 'orient-auto' }); guardChk.checked = !!oc.guard; autoChk.checked = !!oc.auto;
+  guardChk.addEventListener('change', () => Orient.setGuard(guardChk.checked)); autoChk.addEventListener('change', () => Orient.setAuto(autoChk.checked));
   const seen = h('small', {}, `${Tutorial.seenCount()} panduan sudah dibaca`);
   const body = h('div', { class: 'settings' },
     sec('Tutorial', row('Tampilan panduan', Tutorial.modeSelect()), row('Riwayat', h('button', { class: 'btn sm', type: 'button', onclick: () => { Tutorial.resetSeen(); seen.textContent = '0 panduan sudah dibaca'; toast('Semua panduan akan tampil lagi'); } }, 'Tampilkan ulang semua panduan'), seen), row('Tutorial berlangkah', h('button', { class: 'btn sm', type: 'button', 'data-act': 'tours', onclick: () => toursDialog() }, 'Buka daftar pelajaran')), row('Panduan', h('button', { class: 'btn sm', type: 'button', onclick: () => openGuide() }, 'Buka daftar panduan fitur'))),
     sec('Beranda', row('Saat aplikasi dibuka', h('label', { class: 'chk' }, homeChk, 'Tampilkan beranda'))),
+    sec('Tema tampilan', themePicker(), h('small', {}, 'Tema berlaku seketika di seluruh aplikasi dan tersimpan di perangkat ini.')),
+    sec('Tampilan layar', row('Layar tegak', h('label', { class: 'chk' }, guardChk, 'Minta putar ke lanskap (HP/tablet)')), row('Ketukan pertama', h('label', { class: 'chk' }, autoChk, 'Layar penuh + kunci lanskap otomatis')),
+      row('Sekarang', h('button', { class: 'btn sm', type: 'button', 'data-act': 'orient-now', onclick: async () => { const r = await Orient.enterLandscape(); toast(r.locked ? 'Layar penuh + lanskap terkunci' : r.fs ? 'Layar penuh aktif. ' + (r.why || 'Putar perangkat ke samping.') : 'Tidak bisa: ' + (r.why || 'ditolak peramban')); } }, 'Layar penuh + lanskap'), h('button', { class: 'btn sm', type: 'button', onclick: () => Orient.leaveFullscreen() }, 'Keluar layar penuh')),
+      h('small', {}, 'Peramban hanya mengizinkan layar penuh dan kunci orientasi setelah Anda menyentuh layar. Bila layar tidak berputar, matikan "Kunci rotasi" di pengaturan cepat perangkat. iPhone/iPad tidak mengizinkan kunci orientasi; cukup putar perangkat.')),
     sec('Privasi & data', row('Kebijakan', h('button', { class: 'btn sm', type: 'button', onclick: () => privacyDialog() }, 'Privasi & kebijakan')), row('Data lokal', h('button', { class: 'btn sm danger', type: 'button', onclick: () => cfg.run('help.wipe') }, 'Hapus semua data lokal…'))),
     sec('Aplikasi', row('Bantuan', h('button', { class: 'btn sm', type: 'button', onclick: () => cfg.run('help.keys') }, 'Pintasan keyboard'), h('button', { class: 'btn sm', type: 'button', onclick: () => cfg.run('help.about') }, 'Tentang'), h('button', { class: 'btn sm', type: 'button', onclick: () => cfg.run('help.diag') }, 'Diagnostik'))),
     sec('Pengembang', h('p', { class: 'msg' }, 'Web pengembang: ', devLink()), h('small', {}, `KOPE STUDIO 2D v${APP_VERSION}`)));
-  return dialog({ title: 'Pengaturan', width: 560, cls: 'tall', body, buttons: [{ label: 'Selesai', primary: true }] });
+  return dialog({ title: 'Pengaturan', width: 560, cls: 'tall', tut: 'dlg:homeset', body, buttons: [{ label: 'Selesai', primary: true }] });
 }
 
 // ---------- beranda ----------
@@ -132,7 +130,7 @@ export const enter = () => { entered = true; };
 let creating = false;
 async function submitForm(dlg) {
   if (creating) return;
-  const spec = homeSpec({ name: st.name, w: st.cw, hgt: st.ch, fps: st.fps, seconds: st.seconds });
+  const spec = homeSpec({ name: st.name, w: st.cw, hgt: st.ch, fps: st.fps });
   if (spec.error) return toast(spec.error, 'err');
   creating = true;
   try {
@@ -172,8 +170,7 @@ function buildForm(root, getDlg) {
   const cw = h('input', { type: 'number', min: 16, max: 8192, value: st.cw, 'aria-label': 'Lebar', class: 'num' }), ch = h('input', { type: 'number', min: 16, max: 8192, value: st.ch, 'aria-label': 'Tinggi', class: 'num' });
   const customBox = h('div', { class: 'custom-size' }, cw, h('span', {}, '×'), ch, h('small', {}, 'piksel (16–8192)'));
   const fpsI = h('input', { type: 'number', min: 1, max: MAX_FPS, value: st.fps, id: 'home-fps-custom', 'aria-label': 'FPS kustom', class: 'num' });
-  const secI = h('input', { type: 'number', min: 1, max: 600, step: 0.5, value: st.seconds, 'aria-label': 'Durasi (detik)', class: 'num' });
-  for (const i of [cw, ch, fpsI, secI]) i.addEventListener('keydown', (e) => e.stopPropagation());
+  for (const i of [cw, ch, fpsI]) i.addEventListener('keydown', (e) => e.stopPropagation());
   const summary = h('div', { class: 'home-summary', 'aria-live': 'polite' }), box = h('div', { class: 'ratio-box' }, h('span', {}));
   const err = h('div', { class: 'home-err' });
   const curRatio = () => RATIOS.find((r) => r.id === st.ratio) || RATIOS[0];
@@ -182,19 +179,19 @@ function buildForm(root, getDlg) {
     sizeBox.replaceChildren(...r.sizes.map(([w, hh], i) => chip(`${w}×${hh}`, i === st.sizeIdx && w === st.cw && hh === st.ch, { 'data-size': `${w}x${hh}` }, () => { st.sizeIdx = i; st.cw = w; st.ch = hh; cw.value = w; ch.value = hh; paint(); }, SIZE_NAME[Math.min(w, hh)] || '')));
     sizeBox.style.display = r.sizes.length ? '' : 'none'; customBox.style.display = r.id === 'kustom' ? '' : 'none';
     fpsBox.replaceChildren(...FPS_CHOICES.map((f) => chip(String(f), f === st.fps, { 'data-fps': String(f) }, () => { st.fps = f; fpsI.value = f; paint(); }, 'fps')));
-    const spec = homeSpec({ name: st.name, w: st.cw, hgt: st.ch, fps: st.fps, seconds: st.seconds });
-    err.textContent = spec.error || ''; summary.textContent = spec.error ? '' : `${spec.width}×${spec.height} · ${spec.fps} fps · ${st.seconds} detik = ${spec.duration} frame`;
+    const spec = homeSpec({ name: st.name, w: st.cw, hgt: st.ch, fps: st.fps });
+    err.textContent = spec.error || ''; summary.textContent = spec.error ? '' : `${spec.width}×${spec.height} · ${spec.fps} fps · durasi otomatis (mengikuti isi animasi)`;
     const k = Math.max(st.cw, st.ch) || 1, bw = Math.max(8, Math.round(120 * st.cw / k)), bh = Math.max(8, Math.round(120 * st.ch / k)); box.style.width = bw + 'px'; box.style.height = bh + 'px'; box.firstChild.textContent = st.ratio === 'kustom' ? '' : st.ratio;
     create.disabled = !!spec.error;
   };
-  const onNum = () => { st.cw = parseFloat(cw.value) || 0; st.ch = parseFloat(ch.value) || 0; st.fps = parseFloat(fpsI.value) || 0; st.seconds = parseFloat(secI.value) || 0; paint(); };
-  for (const i of [cw, ch, fpsI, secI]) i.addEventListener('input', onNum);
+  const onNum = () => { st.cw = parseFloat(cw.value) || 0; st.ch = parseFloat(ch.value) || 0; st.fps = parseFloat(fpsI.value) || 0; paint(); };
+  for (const i of [cw, ch, fpsI]) i.addEventListener('input', onNum);
   const create = h('button', { type: 'button', class: 'btn primary lg', 'data-act': 'create', onclick: () => submitForm(getDlg()) }, icon('plus', 16), 'Buat projek & mulai');
   const lab = (t, ...k) => h('div', { class: 'f-row' }, h('label', {}, t), ...k);
   root.append(h('p', { class: 'msg new-hint' }, 'Projek langsung tersimpan otomatis dan muncul di daftar Beranda sesuai namanya.'),
     lab('Nama', nameI), lab('Rasio', ratioBox), lab('Resolusi', sizeBox, customBox),
     lab('FPS (maks. ' + MAX_FPS + ')', fpsBox, h('div', { class: 'fps-custom' }, h('small', {}, 'atau ketik:'), fpsI)),
-    lab('Durasi (detik)', secI), h('div', { class: 'home-prev' }, box, h('div', {}, summary, err)), create);
+    h('p', { class: 'hint home-auto' }, 'Durasi tidak perlu diisi: panjang animasi otomatis mengikuti isi (bisa detik, menit, atau jam).'), h('div', { class: 'home-prev' }, box, h('div', {}, summary, err)), create);
   paint();
 }
 
@@ -323,7 +320,23 @@ function build() {
   const top = h('header', { class: 'home-top' }, h('div', { class: 'logo' }, h('b', {}, 'KOPE'), h('span', {}, 'STUDIO 2D')), h('small', { class: 'home-ver' }, 'v' + APP_VERSION), h('div', { class: 'spacer' }), back,
     h('button', { type: 'button', class: 'btn sm', 'data-act': 'guide', onclick: () => openGuide() }, icon('book', 14), h('span', { class: 'lbl' }, 'Panduan')),
     h('button', { type: 'button', class: 'ibtn gear', 'data-act': 'settings', tip: 'Pengaturan', 'aria-label': 'Pengaturan', onclick: () => appSettingsDialog() }, icon('gear', 20)));
-  const hero = h('section', { class: 'home-hero' }, h('h1', {}, 'Animasi 2D lewat rigging'), h('p', {}, 'Gambar karakter, pasang tulang, gerakkan. Tanpa AI, tanpa server — projek tersimpan otomatis di perangkat Anda.'));
+  const FEATS = ['Render hingga 4K', 'HD · HDR · Smooth', 'Auto Rig + 5 gaya seni', 'Impor gambar sendiri', 'IK/FK & Graph editor', 'Ekspor MP4 · WebM · GIF', 'Offline & privat'];
+  const sv = (tag, a, ...k) => h('svg:' + tag, a, ...k); // ilustrasi rig: SVG murni + animasi CSS (tanpa gambar, tanpa skrip tambahan)
+  const rigArt = sv('svg', { class: 'rig-art', viewBox: '0 0 240 190', role: 'img', 'aria-label': 'Ilustrasi rig karakter: tulang dan sendi yang bergerak' },
+    sv('ellipse', { class: 'ra-floor', cx: 120, cy: 176, rx: 78, ry: 7 }),
+    sv('path', { class: 'ra-grid', d: 'M24 176H216M44 164H196M72 154H168M120 150V176M84 150L58 176M156 150L182 176' }),
+    sv('g', { class: 'ra-body' },
+      sv('path', { class: 'ra-bone', d: 'M120 70V112' }),
+      sv('g', { class: 'ra-legL' }, sv('path', { class: 'ra-bone', d: 'M114 112L102 146L96 174' }), sv('circle', { class: 'ra-j', cx: 102, cy: 146, r: 4 })),
+      sv('g', { class: 'ra-legR' }, sv('path', { class: 'ra-bone', d: 'M126 112L138 146L144 174' }), sv('circle', { class: 'ra-j', cx: 138, cy: 146, r: 4 })),
+      sv('g', { class: 'ra-armL' }, sv('path', { class: 'ra-bone', d: 'M120 74L96 94' }), sv('g', { class: 'ra-fore' }, sv('path', { class: 'ra-bone', d: 'M96 94L80 116' }), sv('circle', { class: 'ra-ik', cx: 80, cy: 116, r: 5 })), sv('circle', { class: 'ra-j', cx: 96, cy: 94, r: 4 })),
+      sv('g', { class: 'ra-armR' }, sv('path', { class: 'ra-bone', d: 'M120 74L144 94' }), sv('g', { class: 'ra-fore' }, sv('path', { class: 'ra-bone', d: 'M144 94L160 116' }), sv('circle', { class: 'ra-ik', cx: 160, cy: 116, r: 5 })), sv('circle', { class: 'ra-j', cx: 144, cy: 94, r: 4 })),
+      sv('circle', { class: 'ra-head', cx: 120, cy: 50, r: 18 }), sv('circle', { class: 'ra-j', cx: 120, cy: 72, r: 4.5 }), sv('circle', { class: 'ra-j', cx: 120, cy: 112, r: 5 })));
+  const hero = h('section', { class: 'home-hero' },
+    h('div', { class: 'hero-txt' }, h('h1', {}, 'Animasi 2D lewat rigging'), h('p', {}, 'Gambar karakter, pasang tulang, gerakkan. Tanpa AI, tanpa server — projek tersimpan otomatis di perangkat Anda.'),
+      h('div', { class: 'home-feats' }, FEATS.map((t) => h('span', { class: 'feat' }, t))),
+      h('div', { class: 'home-theme' }, h('small', {}, 'Tema'), themePicker({ compact: true }))),
+    h('div', { class: 'hero-art', 'aria-hidden': 'false' }, rigArt));
   const foot = h('footer', { class: 'home-foot' }, h('button', { type: 'button', class: 'link', 'data-act': 'privacy', onclick: () => privacyDialog() }, icon('shield', 14), 'Privasi & kebijakan'),
     h('button', { type: 'button', class: 'link', onclick: () => openGuide() }, icon('book', 14), 'Panduan fitur'), h('button', { type: 'button', class: 'link', onclick: () => cfg.run('help.about') }, icon('info', 14), 'Tentang'),
     h('div', { class: 'spacer' }), h('span', { class: 'dev' }, icon('code', 14), 'Pengembang web: ', devLink()));

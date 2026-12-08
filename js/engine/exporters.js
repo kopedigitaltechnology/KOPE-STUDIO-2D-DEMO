@@ -14,6 +14,8 @@ import { Mp4Muxer, WebmMuxer, makeGifEncoder, gifWorkerSource } from './muxers.j
 import { ZipWriter } from './zip.js';
 import { AudioEngine, encodeWav } from './audio.js';
 import { buildPath2D } from './paths.js';
+import { planRender, effectiveProfile, fitResolution } from './renderq.js';
+import { createHQ, engineOf } from './hq.js';
 
 export const FORMATS = [
   { id: 'png', label: 'PNG (frame saat ini)', ext: 'png', mime: 'image/png', alpha: true, still: true },
@@ -47,21 +49,46 @@ export async function capabilities(w = 1280, h = 720, fps = 24) {
 }
 const avcCodec = (w, h) => (w * h > 1920 * 1088 ? 'avc1.640033' : w * h > 1280 * 720 ? 'avc1.640028' : 'avc1.64001f');
 
+/** memori perangkat (GB) bila diketahui; undefined → rencana memakai 4 GB */
+const deviceGB = () => (typeof navigator !== 'undefined' ? navigator.deviceMemory : undefined);
+/**
+ * Rencana mutu tinggi dari pengaturan render (project.settings.render atau o.render). null = jalur lama persis (tanpa HQ).
+ * Memori tak cukup → resolusi/lintasan diturunkan dan DILAPORKAN lewat warnings.
+ */
+export function hqPlanFor(project, o, W0, H0) {
+  const rs = o.render === undefined ? project.settings.render : o.render; if (!rs) return null;
+  const pw = project.settings.width, ph = project.settings.height; let settings = rs;
+  if (o.motionBlur > 1) { const e = effectiveProfile(rs); settings = { ...rs, passes: Math.max(e.passes, o.motionBlur), shutter: Math.max(e.shutter, 0.5) }; }
+  const long = Math.max(W0, H0), plan = planRender({ pw, ph, settings, deviceMemoryGB: deviceGB(), long, even: !!o.even });
+  const useQ = plan.profile.refine > 0 || plan.profile.engine === 'soft';
+  if (plan.passes <= 1 && !useQ) return null;                 // Medium biasa: jalur lama, tidak berubah
+  const ratio = Math.min(1, plan.w / Math.max(1, fitResolution(pw, ph, long).w));
+  return { plan, useQ, ratio };
+}
 function makeRenderer(project, scene, o) {
-  const pw = project.settings.width, ph = project.settings.height, W = o.even ? even(o.width) : Math.max(1, Math.round(o.width)), H = o.even ? even(o.height) : Math.max(1, Math.round(o.height));
+  const pw = project.settings.width, ph = project.settings.height;
+  let W = o.even ? even(o.width) : Math.max(1, Math.round(o.width)), H = o.even ? even(o.height) : Math.max(1, Math.round(o.height));
+  const hqp = hqPlanFor(project, o, W, H), warnings = hqp ? hqp.plan.degraded.slice() : [];
+  if (hqp && hqp.ratio < 1) { W = o.even ? even(W * hqp.ratio) : Math.max(1, Math.round(W * hqp.ratio)); H = o.even ? even(H * hqp.ratio) : Math.max(1, Math.round(H * hqp.ratio)); }
+  const hq = hqp && hqp.plan.passes > 1 ? createHQ(W, H, hqp.plan) : null;
   const canvas = makeCanvas(W, H), ctx = canvas.getContext('2d', { willReadFrequently: !!o.readback });
   const base = [W / pw, 0, 0, H / ph, 0, 0];
   const opts = { base, cameraView: true, pw, ph, fps: project.settings.fps, transparent: !!o.transparent, clipFrame: true };
+  if (hqp && hqp.useQ) opts.q = { ...hqp.plan.profile };
   const seq = o.scope === 'project' ? sceneSequence(project) : null;
   const pf = project.settings.fps, of = o.fps || pf; const f0 = o.range[0], f1 = o.range[1];
   const total = seq && o.range[1] == null ? seq.total : f1 - f0 + 1; const count = Math.max(1, Math.floor((total * of) / pf));
-  const tmp = o.motionBlur > 1 ? makeCanvas(W, H) : null, acc = o.motionBlur > 1 ? makeCanvas(W, H) : null;
-  const draw = (c2d, f) => { if (seq) renderProjectFrame(project, seq, f, { ctx: c2d, w: W, h: H }, opts); else renderScene({ ctx: c2d, w: W, h: H }, scene, f, opts); };
+  const tmp = !hq && o.motionBlur > 1 ? makeCanvas(W, H) : null, acc = !hq && o.motionBlur > 1 ? makeCanvas(W, H) : null;
+  const draw = (c2d, f, jx = 0, jy = 0) => {
+    const op = jx || jy ? { ...opts, base: [base[0], 0, 0, base[3], jx, jy] } : opts;      // jitter sub-piksel (hanya mutu tinggi)
+    if (seq) renderProjectFrame(project, seq, f, { ctx: c2d, w: W, h: H }, op); else renderScene({ ctx: c2d, w: W, h: H }, scene, f, op);
+  };
   return {
-    canvas, W, H, count, fps: of,
+    canvas, W, H, count, fps: of, warnings, hq: hqp ? { passes: hqp.plan.passes, accum: hq ? hq.accum : 'none', engine: opts.q ? engineOf(opts.q) : 'canvas', refine: hqp.plan.profile.refine, estMB: hqp.plan.estMB } : null,
     srcFrame: (i) => f0 + (i * pf) / of,
     render(i) {
       const f = f0 + (i * pf) / of; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
+      if (hq) { hq.render(ctx, f, draw, o.fillBg, i); return canvas; }
       if (o.fillBg) { ctx.fillStyle = o.fillBg; ctx.fillRect(0, 0, W, H); }
       if (tmp) { const a = acc.getContext('2d'); a.clearRect(0, 0, W, H); const t = tmp.getContext('2d'); const n = o.motionBlur; for (let k = 0; k < n; k++) { t.setTransform(1, 0, 0, 1, 0, 0); t.clearRect(0, 0, W, H); draw(t, Math.max(0, f + (k / n - 0.5) * 0.5)); a.globalAlpha = 1 / (k + 1); a.drawImage(tmp, 0, 0); } a.globalAlpha = 1; ctx.drawImage(acc, 0, 0); }
       else draw(ctx, f);
@@ -78,6 +105,7 @@ export async function runExport(o, onProgress = () => {}, signal = null) {
   if (o.format === 'wav') { const b = await AudioEngine.mixdown(scene, project.settings.fps, base.range[0], base.range[1], 44100); if (!b) throw new Error('Tidak ada audio pada scene ini'); return { blob: encodeWav(b), name: `${name}.wav`, warnings }; }
   if (fmt.still) return exportStill(project, scene, base, name, fmt);
   const R = makeRenderer(project, scene, { ...base, even: ['mp4', 'webm'].includes(o.format), readback: o.format === 'gif', fillBg: null });
+  warnings.push(...R.warnings);
   const q = o.quality ?? 0.92;
   if (o.format === 'seq' || o.format === 'sprite') {
     const z = new ZipWriter(); const type = o.seqType === 'jpeg' ? 'image/jpeg' : 'image/png'; const ext = type === 'image/jpeg' ? 'jpg' : 'png';
@@ -98,7 +126,7 @@ async function exportStill(project, scene, o, name, fmt) {
   const frame = o.frame ?? App.frame; const W = Math.round(o.width), H = Math.round(o.height);
   if (fmt.id === 'svg') return { blob: new Blob([exportSVG(project, scene, frame, { width: W, height: H })], { type: 'image/svg+xml' }), name: `${name}_f${frame}.svg`, warnings: ['SVG: layer vektor berupa path asli; layer bitmap/teks/partikel/efek dirasterisasi ke <image>.'] };
   const R = makeRenderer(project, scene, { ...o, width: W, height: H, range: [frame, frame], fps: project.settings.fps, transparent: fmt.id === 'png' && o.transparent, fillBg: fmt.id === 'jpeg' ? '#ffffff' : null });
-  R.render(0); return { blob: await canvasToBlob(R.canvas, fmt.mime, o.quality ?? 0.92), name: `${name}_f${frame}.${fmt.ext}`, warnings: [] };
+  R.render(0); return { blob: await canvasToBlob(R.canvas, fmt.mime, o.quality ?? 0.92), name: `${name}_f${frame}.${fmt.ext}`, warnings: R.warnings.slice() };
 }
 
 // ---------- GIF ----------
@@ -179,7 +207,7 @@ async function recordMedia(project, scene, R, o, name, onProgress, signal, warni
 
 // ---------- render preview ----------
 export async function renderPreview(o, onProgress, signal) {
-  const project = App.project, scene = sc(); const k = Math.min(1, 480 / project.settings.width); const R = makeRenderer(project, scene, { ...o, width: project.settings.width * k, height: project.settings.height * k, even: false, transparent: false });
+  const project = App.project, scene = sc(); const k = Math.min(1, 480 / project.settings.width); const R = makeRenderer(project, scene, { ...o, width: project.settings.width * k, height: project.settings.height * k, even: false, transparent: false, render: null });
   const frames = []; for (let i = 0; i < R.count; i++) { checkAbort(signal); R.render(i); const c = makeCanvas(R.W, R.H); c.getContext('2d').drawImage(R.canvas, 0, 0); frames.push(c); onProgress((i + 1) / R.count); if (i % 4 === 0) await nextFrame(); }
   return { frames, fps: R.fps };
 }

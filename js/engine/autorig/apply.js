@@ -8,12 +8,14 @@
  * pojok kiri-atas gambar-nya. Armature diskalakan (sx=sy=k) & dipindah agar karakter muat di kanvas; pivot armature = pinggul.
  */
 import { App, sc, commit, select, touch } from '../../core/app.js';
-import { newLayer } from '../../core/model.js';
+import { newLayer, newFx } from '../../core/model.js';
 import { addLayer, uniqueName, removeLayer } from '../layers.js';
 import { canvasToImageLayer } from '../importers.js';
 import { makeCanvas, M } from '../../core/util.js';
 import { restWorlds, cloneRig } from '../rig.js';
 import { buildMotion, motionToAction, MOTIONS } from './motion.js';
+import { STYLES, renderPresetFor } from './styles.js';
+import { defaultFxParams, FX } from '../effects.js';
 
 export { MOTIONS };
 const round = (v, n) => { const p = 10 ** n; return Math.round(v * p) / p; };
@@ -42,7 +44,9 @@ export function computePlacement(plan, o = {}) {
 }
 
 /**
- * Terapkan rencana. opts {scale, fit, withIgnored:true, onProgress(frac,text)}
+ * Terapkan rencana. opts {scale, fit, withIgnored:true, onProgress(frac,text), styleRender:true, styleLook:false}
+ * Bila rencana membawa gaya seni (plan.style): styleRender (default aktif) mengatur project.settings.render sesuai gaya;
+ * styleLook (default mati) menambah adjustment layer berisi efek 'look' gaya. Keduanya ikut SATU entri undo.
  * @returns {armId, layerIds:{key:layerId}, ignoredIds:[], placement}
  */
 export async function applyPlan(plan, opts = {}) {
@@ -70,9 +74,20 @@ export async function applyPlan(plan, opts = {}) {
     }
     // 4) metadata agar template gerak & koreksi dapat dibuat lagi dari proyek (tanpa sesi)
     arm.autorig = { v: 1, ids: { ...plan.ids }, ctl: JSON.parse(JSON.stringify(plan.ctl)), H: round(plan.H, 2), facing: plan.facing || 'front', layerIds: { ...layerIds }, ignoredIds: [...ignoredIds], mode: plan.mode, createdAt: Date.now() };
+    let styleInfo = null;
+    if (plan.style && STYLES[plan.style]) {
+      const st = STYLES[plan.style]; styleInfo = { id: st.id, render: false, look: null };
+      if (opts.styleRender !== false) { App.project.settings.render = renderPresetFor(st.id); styleInfo.render = true; }
+      if (opts.styleLook && st.look.length) {
+        const adj = newLayer('adjustment', { name: uniqueName(scene, 'Look: ' + st.short), x: 0, y: 0 });
+        adj.fx = st.look.filter((f) => FX[f.type]).map((f) => newFx(f.type, { ...defaultFxParams(f.type), ...f.params }));
+        addLayer(scene, adj); created.push(adj.id); styleInfo.look = adj.id;
+      }
+      arm.autorig.style = st.id;
+    }
     prog(1, 'Selesai');
     select([arm.id]); App.rigMode = 'pose'; commit('Auto Rigging: terapkan rig');
-    return { armId: arm.id, layerIds, ignoredIds, placement: pl };
+    return { armId: arm.id, layerIds, ignoredIds, placement: pl, style: styleInfo };
   } catch (e) { for (const id of created.reverse()) { try { removeLayer(scene, id); } catch { /* sudah terhapus */ } } touch(); throw e; }
 }
 

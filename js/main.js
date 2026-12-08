@@ -46,6 +46,9 @@ import { Tutorial, initTutorial } from './ui/tutorial.js';
 import * as Tour from './ui/tour.js';
 import { setMode as setRigMode } from './ui/tools_rig.js';
 import { prefGet } from './ui/widgets.js';
+import { Orient, initOrient } from './ui/orient.js';
+import { Theme, initTheme } from './ui/theme.js';
+initTheme(); // tema tampilan tersimpan diterapkan sebelum UI dibangun (tanpa kilatan tema bawaan)
 
 const $ = (id) => document.getElementById(id);
 
@@ -78,7 +81,7 @@ const backupDownload = async () => { await autosaveNow(); const b = await Projec
 
 async function boot() {
   if (await Sec.gate({ onSave: saveQuiet, onBackup: backupDownload })) return; // perangkat terblokir: layar blokir tampil, aplikasi tidak dijalankan
-  initTooltips();
+  initTooltips(); initOrient(); // lanskap otomatis + penuh layar (HP tegak → lapisan "putar ke lanskap")
   initTopbar($('topbar'));
   initToolbar($('toolbar'), $('toolopts'));
   initDocks($('dockroot'));
@@ -116,5 +119,5 @@ async function boot() {
   if (showHome) await Home.show(); else { Home.enter(); Tutorial.arm(true); if (!App.project.scenes[0].root.length) toast('Selamat datang! Buka ⌂ Beranda untuk projek baru atau tutorial, atau gambar langsung dengan tool Kuas (B).'); }
 }
 
-Object.assign(window.__kope, { ProjectMod, App, sc, bus, CMD, run, Tools, Engine, Render, Exporters, Layers, Rig, Mesh, Edit, Playback, Model, AppMod: App_, importFiles, setProject, setFrame, setTool, select, goWorkspace, layout, TL, GRAPH, ARCtx, ARStage, ARApply, Version: { APP_VERSION, BUILD }, Security: Sec, Home, Tutorial, Tour });
+Object.assign(window.__kope, { ProjectMod, App, sc, bus, CMD, run, Tools, Engine, Render, Exporters, Layers, Rig, Mesh, Edit, Playback, Model, AppMod: App_, importFiles, setProject, setFrame, setTool, select, goWorkspace, layout, TL, GRAPH, ARCtx, ARStage, ARApply, Version: { APP_VERSION, BUILD }, Security: Sec, Home, Tutorial, Tour, Orient, Theme });
 boot().catch((e) => { console.error(e); const b = $('boot'); if (b) { const c = document.createElement('div'); c.className = 'boot-card err'; const t = document.createElement('b'); t.textContent = 'Gagal memulai'; const m = document.createElement('span'); m.textContent = String(e.message || e); c.append(t, m); b.replaceChildren(c); } });

@@ -13,6 +13,7 @@ import { deleteSelected, dupSelected, copySelected, pasteLayers, groupSel, ungro
 import { toast, alertBox, promptBox, contextMenu, confirmBox, dialog } from './widgets.js';
 import { diagnosticsText } from '../core/diagnostics.js';
 import { wipeLocalData } from '../security/privacy.js';
+import { importPictureDialog } from './import_dialog.js';
 import { newProjectDialog, openProjectDialog, versionsDialog, settingsDialog, exportDialog, partsDialog, shortcutsDialog, aboutDialog } from './dialogs.js';
 import { applyWorkspace, WORKSPACES, showPanel, toggleDock, resetLayout, PANELS, layout, moveTab } from './dock.js';
 import { play, stop, toggle, seek, range } from './playback.js';
@@ -37,6 +38,7 @@ def('file.importProject', 'Impor berkas proyek (.kopeproject)…', async () => {
 def('file.exportChar', 'Ekspor karakter terpilih (.kopechar)…', async () => { if (!App.sel.layers.length) return toast('Pilih layer/grup karakter dulu'); const b = await exportCharacterBlob(sc(), App.sel.layers.slice()); download(b, `${(selLayers()[0]?.name || 'karakter').replace(/[^\w-]+/g, '_')}.kopechar`); });
 def('file.importChar', 'Impor karakter (.kopechar)…', async () => { const f = await pickFiles('.kopechar,.kopeproject,.zip', false); if (f[0]) { const r = await importCharacterFile(f[0]); select(r); toast('Karakter diimpor'); } });
 def('file.importImages', 'Impor gambar (PNG/JPG/WebP)…', async () => { const f = await pickFiles('image/png,image/jpeg,image/webp,image/gif,image/bmp'); if (!f.length) return; const r = await busy('Mengimpor gambar…', () => importImages(f, { group: f.length > 1 })); if (r) { select(r.ids); toast(`${r.ids.length} layer gambar dibuat`); } });
+def('file.importPicture', 'Impor gambar… (unggah / aset proyek / tempel)', () => { importPictureDialog(); });
 def('file.importPSD', 'Impor PSD…', async () => { const f = await pickFiles('.psd', false); if (!f[0]) return; const r = await busy('Membaca PSD…', () => importPSD(f[0])); if (r) { select(r.group); toast(`PSD diimpor (${r.count} layer)`); } });
 def('file.importSVG', 'Impor SVG…', async () => { const f = await pickFiles('.svg,image/svg+xml', false); if (!f[0]) return; const r = await busy('Membaca SVG…', () => importSVG(f[0])); if (r) { select(r.ids || r.group || []); toast('SVG diimpor'); } });
 def('file.importAudio', 'Impor audio (WAV/MP3)…', async () => { const f = await pickFiles('audio/*,.wav,.mp3,.ogg,.m4a', false); if (!f[0]) return; await busy('Mendekode audio…', () => importAudio(f[0])); showPanel('audio'); toast('Audio ditambahkan di frame ' + App.frame); });
@@ -149,7 +151,7 @@ const SEP = { sep: true };
 export function menuDefs() {
   const m = (...ids) => ids.map((i) => (i === '-' ? SEP : toItem(i)));
   return {
-    File: () => [...m('file.new', 'file.open', 'file.save', 'file.saveAs', 'file.versions', '-', 'file.autorig', '-'), { label: 'Impor', sub: m('file.importImages', 'file.importPSD', 'file.importSVG', 'file.importChar', 'file.importAudio', 'file.importProject') }, { label: 'Ekspor', sub: m('file.export', 'file.exportProject', 'file.exportChar') }, ...m('-', 'file.settings', 'file.recover')],
+    File: () => [...m('file.new', 'file.open', 'file.save', 'file.saveAs', 'file.versions', '-', 'file.autorig', '-'), { label: 'Impor', sub: m('file.importPicture', 'file.importImages', 'file.importPSD', 'file.importSVG', 'file.importChar', 'file.importAudio', 'file.importProject') }, { label: 'Ekspor', sub: m('file.export', 'file.exportProject', 'file.exportChar') }, ...m('-', 'file.settings', 'file.recover')],
     Edit: () => [...m('edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.duplicate', 'edit.delete', '-', 'edit.selectAll', 'edit.deselect', '-', 'edit.group', 'edit.ungroup')],
     Layer: () => [{ label: 'Baru', sub: m('layer.raster', 'layer.vector', 'layer.text', 'layer.group', 'layer.armature', 'layer.adjustment', 'layer.particles', 'layer.null') }, ...m('-', 'layer.up', 'layer.down', 'layer.top', 'layer.bottom', '-', 'layer.rasterize', 'layer.parts', 'layer.merge', 'layer.partsPanel', 'layer.trim', '-', 'layer.visibility', 'layer.lock')],
     Tampilan: () => [...m('view.fit', 'view.100', 'view.in', 'view.out', '-', 'view.grid', 'view.snap', 'view.safe', 'view.onion', 'view.onionKeys', 'view.cameraView', 'view.bones', 'view.mesh', '-', 'view.fullscreen'), { label: 'Panel', sub: Object.values(PANELS).map((p) => ({ label: p.title, run: () => showPanel(p.id) })) }, { label: 'Workspace', sub: Object.entries(WORKSPACES).map(([k, w]) => ({ label: w.label, checked: layout.ws === k, run: () => { applyWorkspace(k); } })) }, ...m('view.toggleLeft', 'view.toggleRight', 'view.toggleBottom', 'view.resetLayout')],
