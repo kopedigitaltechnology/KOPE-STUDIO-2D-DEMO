@@ -98,23 +98,32 @@ function makeRenderer(project, scene, o) {
 }
 const checkAbort = (sig) => { if (sig?.aborted) throw new DOMException('Ekspor dibatalkan', 'AbortError'); };
 
-/** Jalankan ekspor. o: {format,scope,range:[f0,f1],width,height,fps,bitrate,quality,transparent,motionBlur,cols} */
+/**
+ * Jalankan ekspor. o: {format,scope,range:[f0,f1],width,height,fps,bitrate,quality,transparent,motionBlur,cols}
+ * onProgress(v 0..1, pesan): selalu dimulai dari 0 ('Menyiapkan'), TIDAK pernah melapor 100% sebelum berkas benar-benar siap
+ * (tahap akhir seperti flush encoder/mux dilaporkan ≤ 99%), dan diakhiri tepat satu kali 1 ('Selesai').
+ */
 export async function runExport(o, onProgress = () => {}, signal = null) {
+  const rep = (v, m) => onProgress(Math.min(0.99, Math.max(0, Number.isFinite(v) ? v : 0)), m);
+  rep(0, 'Menyiapkan'); const r = await runExportInner(o, rep, signal); onProgress(1, 'Selesai'); return r;
+}
+async function runExportInner(o, onProgress, signal) {
+  checkAbort(signal);
   const project = App.project, scene = sc(); const fmt = FORMATS.find((f) => f.id === o.format); const name = `${slug(project.meta.name)}_${slug(scene.name)}`;
   const warnings = []; const base = { ...o, range: o.range || [0, scene.duration - 1] };
-  if (o.format === 'wav') { const b = await AudioEngine.mixdown(scene, project.settings.fps, base.range[0], base.range[1], 44100); if (!b) throw new Error('Tidak ada audio pada scene ini'); return { blob: encodeWav(b), name: `${name}.wav`, warnings }; }
-  if (fmt.still) return exportStill(project, scene, base, name, fmt);
+  if (o.format === 'wav') { onProgress(0.1, 'Mixdown audio'); const b = await AudioEngine.mixdown(scene, project.settings.fps, base.range[0], base.range[1], 44100); if (!b) throw new Error('Tidak ada audio pada scene ini'); return { blob: encodeWav(b), name: `${name}.wav`, warnings }; }
+  if (fmt.still) { checkAbort(signal); onProgress(0.2, 'Render gambar'); return exportStill(project, scene, base, name, fmt); }
   const R = makeRenderer(project, scene, { ...base, even: ['mp4', 'webm'].includes(o.format), readback: o.format === 'gif', fillBg: null });
   warnings.push(...R.warnings);
   const q = o.quality ?? 0.92;
   if (o.format === 'seq' || o.format === 'sprite') {
     const z = new ZipWriter(); const type = o.seqType === 'jpeg' ? 'image/jpeg' : 'image/png'; const ext = type === 'image/jpeg' ? 'jpg' : 'png';
-    if (o.format === 'seq') { for (let i = 0; i < R.count; i++) { checkAbort(signal); R.render(i); await z.add(`${name}_${String(i + 1).padStart(4, '0')}.${ext}`, await canvasToBlob(R.canvas, type, q)); onProgress((i + 1) / R.count, `Frame ${i + 1}/${R.count}`); if (i % 4 === 0) await nextFrame(); } return { blob: z.blob(), name: `${name}_sequence.zip`, warnings }; }
+    if (o.format === 'seq') { for (let i = 0; i < R.count; i++) { checkAbort(signal); R.render(i); await z.add(`${name}_${String(i + 1).padStart(4, '0')}.${ext}`, await canvasToBlob(R.canvas, type, q)); onProgress((i + 1) / R.count, `Frame ${i + 1}/${R.count}`); if (i % 4 === 0) await nextFrame(); } onProgress(1, 'Mengemas ZIP'); return { blob: z.blob(), name: `${name}_sequence.zip`, warnings }; }
     const cols = o.cols || Math.ceil(Math.sqrt(R.count)), rows = Math.ceil(R.count / cols); let fw = R.W, fh = R.H; const maxDim = 8192; const k = Math.min(1, maxDim / (cols * fw), maxDim / (rows * fh)); fw = Math.floor(fw * k); fh = Math.floor(fh * k);
     const sheet = makeCanvas(cols * fw, rows * fh), sg = sheet.getContext('2d'); const meta = { image: `${name}_sheet.png`, frameWidth: fw, frameHeight: fh, columns: cols, rows, fps: R.fps, frames: [] };
     for (let i = 0; i < R.count; i++) { checkAbort(signal); R.render(i); const x = (i % cols) * fw, y = Math.floor(i / cols) * fh; sg.drawImage(R.canvas, x, y, fw, fh); meta.frames.push({ i, x, y, w: fw, h: fh }); onProgress((i + 1) / R.count); if (i % 4 === 0) await nextFrame(); }
     if (k < 1) warnings.push('Sprite sheet diperkecil agar muat batas ukuran kanvas.');
-    await z.add(`${name}_sheet.png`, await canvasToBlob(sheet, 'image/png')); await z.add(`${name}_sheet.json`, JSON.stringify(meta, null, 2)); return { blob: z.blob(), name: `${name}_spritesheet.zip`, warnings };
+    onProgress(1, 'Menyusun sprite sheet'); await z.add(`${name}_sheet.png`, await canvasToBlob(sheet, 'image/png')); await z.add(`${name}_sheet.json`, JSON.stringify(meta, null, 2)); return { blob: z.blob(), name: `${name}_spritesheet.zip`, warnings };
   }
   if (o.format === 'gif') return { blob: await encodeGif(R, base, onProgress, signal), name: `${name}.gif`, warnings };
   if (o.format === 'webm') return encodeWebm(project, scene, R, base, name, onProgress, signal, warnings);
@@ -137,11 +146,11 @@ async function encodeGif(R, o, onProgress, signal) {
     const waitMsg = (type) => new Promise((res, rej) => { const h = (e) => { if (e.data.t === type) { worker.removeEventListener('message', h); res(e.data); } }; worker.addEventListener('message', h); worker.onerror = (e) => rej(new Error('Worker GIF error: ' + e.message)); });
     worker.postMessage({ t: 'init', w: R.W, h: R.H, transparent }); await waitMsg('ready');
     for (let i = 0; i < R.count; i++) { checkAbort(signal); R.render(i); const d = R.canvas.getContext('2d').getImageData(0, 0, R.W, R.H); const ack = waitMsg('ack'); worker.postMessage({ t: 'frame', buf: d.data.buffer, fps: R.fps }, [d.data.buffer]); await ack; onProgress((i + 1) / R.count, `Encode GIF ${i + 1}/${R.count}`); }
-    const done = waitMsg('done'); worker.postMessage({ t: 'done' }); const r = await done; worker.terminate(); URL.revokeObjectURL(url); return new Blob([r.buf], { type: 'image/gif' });
+    onProgress(1, 'Menyusun berkas GIF'); const done = waitMsg('done'); worker.postMessage({ t: 'done' }); const r = await done; worker.terminate(); URL.revokeObjectURL(url); return new Blob([r.buf], { type: 'image/gif' });
   }
   const Enc = makeGifEncoder(); const enc = new Enc(R.W, R.H, { transparent });
   for (let i = 0; i < R.count; i++) { checkAbort(signal); R.render(i); enc.addFrame(R.canvas.getContext('2d').getImageData(0, 0, R.W, R.H).data, R.fps); onProgress((i + 1) / R.count); await nextFrame(); }
-  return new Blob([enc.finish()], { type: 'image/gif' });
+  onProgress(1, 'Menyusun berkas GIF'); return new Blob([enc.finish()], { type: 'image/gif' });
 }
 
 // ---------- WebCodecs helpers ----------
@@ -154,7 +163,7 @@ async function encodeVideoFrames(R, cfg, onProgress, signal, label) {
     const vf = new VideoFrame(R.canvas, { timestamp: Math.round((i * 1e6) / R.fps), duration: Math.round(1e6 / R.fps) }); enc.encode(vf, { keyFrame: i % keyEvery === 0 }); vf.close();
     while (enc.encodeQueueSize > 6) await sleep(2); onProgress((i + 1) / R.count, `${label} ${i + 1}/${R.count}`); if (i % 3 === 0) await nextFrame();
   }
-  await enc.flush(); enc.close(); if (err) throw err; return { chunks, desc };
+  onProgress(1, `${label}: menyelesaikan encoder`); await enc.flush(); enc.close(); if (err) throw err; return { chunks, desc };
 }
 async function encodeMp4(project, scene, R, o, name, onProgress, signal, warnings) {
   const cap = await capabilities(R.W, R.H, R.fps);
@@ -172,7 +181,7 @@ async function encodeMp4(project, scene, R, o, name, onProgress, signal, warning
   }
   const mux = new Mp4Muxer({ width: R.W, height: R.H, fps: R.fps, avcC: desc }, audio ? { sampleRate: audio.sr, channels: 2, asc: audio.asc } : null);
   const dur = Math.round(90000 / R.fps); for (const c of chunks) mux.addVideo(c.d, c.key, dur); if (audio) for (const a of audio.frames) mux.addAudio(a);
-  onProgress(1, 'Selesai'); return { blob: mux.finish(), name: `${name}.mp4`, warnings };
+  onProgress(0.97, 'Menyusun berkas MP4'); return { blob: mux.finish(), name: `${name}.mp4`, warnings };
 }
 async function encodeAac(buf, sr) {
   const frames = []; let asc = null, err = null;

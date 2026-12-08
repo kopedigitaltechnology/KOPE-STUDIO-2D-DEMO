@@ -15,6 +15,7 @@ import { pickFiles } from '../core/util.js';
 import { newProjectDialog as homeNewProject } from './home.js';
 import { setAuto as setSceneAuto } from '../core/duration.js';
 import { renderControls } from './render_controls.js';
+import { progressView, deviceCard } from './export_view.js';
 import { fitResolution, resLong } from '../engine/renderq.js';
 
 const row = (label, ...els) => h('div', { class: 'drow' }, h('label', {}, label), h('div', { class: 'dctl' }, ...els));
@@ -100,24 +101,26 @@ export async function exportDialog() {
     capNote.textContent = note;
   };
   fmt.addEventListener('change', upd); resSel.addEventListener('change', () => { cust.style.display = resSel.value === 'c' ? '' : 'none'; rc.refresh(); }); w.addEventListener('input', () => rc.refresh()); hh.addEventListener('input', () => rc.refresh()); upd();
-  const prog = h('div', { class: 'prog', style: { display: 'none' } }, h('div', { class: 'bar' }), h('span', {})); const out = h('div', { class: 'export-out' });
+  const pv = progressView(), out = h('div', { class: 'export-out' });
+  const vidNote = (c) => (!c?.ok ? 'tidak tersedia' : c.via === 'mediarecorder' ? 'MediaRecorder (waktu nyata)' : 'WebCodecs ' + (/^avc/.test(c.codec || '') ? 'H.264' : /^vp09/.test(c.codec || '') ? 'VP9' : /^vp8/.test(c.codec || '') ? 'VP8' : 'encoder'));
+  const dev = deviceCard({ extra: () => [['Encoder MP4', vidNote(cap.mp4)], ['Encoder WebM', vidNote(cap.webm)]] });
   let abort = null; const size = () => { const v = resSel.value; if (v === 'p') return [st.width, st.height]; if (v === '2') return [Math.round(st.width / 2), Math.round(st.height / 2)]; if (v === 'c') return [+w.value || st.width, +hh.value || st.height]; const r = RESOLUTIONS[+v.slice(1)]; return [r.w, r.h]; };
   sizeRef.f = size; rc.refresh();
   const gather = () => { const [W, H] = size(); const f = FORMATS.find((x) => x.id === fmt.value); const a = clamp(parseInt(f0.value) || 0, 0, s.duration - 1), b = clamp(parseInt(f1.value) || 0, a, s.duration - 1); return { format: fmt.value, scope: scope.value, width: W, height: H, fps: parseInt(fps.value) || st.fps, range: f.still ? [App.frame, App.frame] : [a, b], frame: App.frame, bitrate: +br.value, quality: +q.value, transparent: tr.checked, render: rc.get(), motionBlur: parseInt(mb.value) || 1, seqType: seqT.value, cols: parseInt(cols.value) || 0 }; };
-  const setProg = (v, msg) => { prog.style.display = ''; prog.firstChild.style.width = Math.round(v * 100) + '%'; prog.lastChild.textContent = (msg || '') + ' ' + Math.round(v * 100) + '%'; };
+  const setProg = (v, msg) => pv.set(v, msg);
   const doExport = async (btn) => {
-    if (abort) { abort.abort(); return; } abort = new AbortController(); btn.textContent = 'Batal'; out.replaceChildren(); const o = gather(); if (o.scope === 'project') o.range = [0, null];
-    try { const r = await runExport(o, (v, m) => setProg(v, m), abort.signal); download(r.blob, r.name); out.append(h('p', { class: 'ok' }, `Selesai: ${r.name} (${(r.blob.size / 1048576).toFixed(2)} MB)`)); for (const w of r.warnings || []) out.append(h('p', { class: 'hint' }, 'ℹ ' + w)); }
-    catch (e) { out.append(h('p', { class: 'err' }, e.name === 'AbortError' ? 'Ekspor dibatalkan.' : 'Gagal: ' + e.message)); console.error(e); }
-    abort = null; btn.textContent = 'Ekspor'; prog.style.display = 'none';
+    if (abort) { abort.abort(); return; } abort = new AbortController(); btn.textContent = 'Batal'; out.replaceChildren(); pv.start('Menyiapkan'); await new Promise((r) => setTimeout(r, 30)); /* beri kesempatan 0% tergambar sebelum kerja berat */ const o = gather(); if (o.scope === 'project') o.range = [0, null];
+    try { const r = await runExport(o, (v, m) => setProg(v, m), abort.signal); download(r.blob, r.name); pv.done('Selesai'); out.append(h('p', { class: 'ok' }, `Selesai: ${r.name} (${(r.blob.size / 1048576).toFixed(2)} MB)`)); for (const w of r.warnings || []) out.append(h('p', { class: 'hint' }, 'ℹ ' + w)); }
+    catch (e) { const ab = e.name === 'AbortError'; pv.fail(ab ? 'Dibatalkan' : 'Gagal', ab); out.append(h('p', { class: 'err' }, ab ? 'Ekspor dibatalkan.' : 'Gagal: ' + e.message)); if (!ab) console.error(e); }
+    abort = null; btn.textContent = 'Ekspor';
   };
   const doPreview = async () => {
-    const o = gather(); if (FORMATS.find((x) => x.id === o.format).still) return toast('Pratinjau untuk format animasi'); if (o.scope === 'project') o.range = [0, null]; const ac = new AbortController(); setProg(0, 'Render pratinjau');
-    try { const r = await renderPreview(o, (v) => setProg(v, 'Render pratinjau'), ac.signal); prog.style.display = 'none'; const cv = h('canvas', { class: 'prev-canvas' }); const g = cv.getContext('2d'); cv.width = r.frames[0].width; cv.height = r.frames[0].height; let i = 0, run = true; const tk = () => { if (!run || !cv.isConnected) return; g.drawImage(r.frames[i % r.frames.length], 0, 0); i++; setTimeout(tk, 1000 / r.fps); }; tk(); dialog({ title: `Pratinjau (${r.frames.length} frame, ${r.fps} fps)`, width: 520, body: cv, onClose: () => { run = false; } }); } catch (e) { prog.style.display = 'none'; toast('Pratinjau gagal: ' + e.message); }
+    const o = gather(); if (FORMATS.find((x) => x.id === o.format).still) return toast('Pratinjau untuk format animasi'); if (o.scope === 'project') o.range = [0, null]; const ac = new AbortController(); pv.start('Render pratinjau');
+    try { const r = await renderPreview(o, (v) => setProg(v, 'Render pratinjau'), ac.signal); pv.hide(); const cv = h('canvas', { class: 'prev-canvas' }); const g = cv.getContext('2d'); cv.width = r.frames[0].width; cv.height = r.frames[0].height; let i = 0, run = true; const tk = () => { if (!run || !cv.isConnected) return; g.drawImage(r.frames[i % r.frames.length], 0, 0); i++; setTimeout(tk, 1000 / r.fps); }; tk(); dialog({ title: `Pratinjau (${r.frames.length} frame, ${r.fps} fps)`, width: 520, body: cv, onClose: () => { run = false; } }); } catch (e) { pv.hide(); toast('Pratinjau gagal: ' + e.message); }
   };
   let exBtn; const dlg = dialog({
-    title: 'Ekspor', width: 520, cls: 'tall sticky', tut: 'dlg:export', body: h('div', {}, row('Format', fmt), capNote, rows.mutu, rc.note, rows.mesin, rows.scope, rows.res, rc.plan, rows.fps, rows.range, rows.br, rows.q, rows.tr, rows.mb, rows.seq, rows.cols, prog, out),
-    buttons: [{ label: 'Pratinjau', onClick: () => { doPreview(); return false; } }, { label: 'Tutup', onClick: () => { abort?.abort(); } }, { label: 'Ekspor', primary: true, onClick: () => { doExport(exBtn); return false; } }], onClose: () => abort?.abort(),
+    title: 'Ekspor', width: 520, cls: 'tall sticky', tut: 'dlg:export', body: h('div', {}, row('Format', fmt), capNote, rows.mutu, rc.note, rows.mesin, rows.scope, rows.res, rc.plan, rows.fps, rows.range, rows.br, rows.q, rows.tr, rows.mb, rows.seq, rows.cols, dev.el, pv.el, out),
+    buttons: [{ label: 'Pratinjau', onClick: () => { doPreview(); return false; } }, { label: 'Tutup', onClick: () => { abort?.abort(); pv.dispose(); } }, { label: 'Ekspor', primary: true, onClick: () => { doExport(exBtn); return false; } }], onClose: () => { abort?.abort(); pv.dispose(); },
   });
   exBtn = dlg.el.querySelector('.modal-foot .primary');
 }
