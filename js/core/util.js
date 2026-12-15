@@ -144,7 +144,7 @@ export function fmtTC(frame, fps) {
   const s = frame / fps, m = Math.floor(s / 60);
   return `${pad(m)}:${pad(Math.floor(s % 60))}:${pad(Math.floor(frame % fps))}`;
 }
-export const slug = (s) => String(s || 'kope').replace(/[^\w\-]+/g, '_').slice(0, 48) || 'kope';
+export const slug = (s) => String(s || 'fihera').replace(/[^\w\-]+/g, '_').slice(0, 48) || 'fihera';
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 /** bbox dari array titik */

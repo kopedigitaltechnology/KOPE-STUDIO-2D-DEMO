@@ -48,7 +48,7 @@ export class Mp4Muxer {
       const isV = kind === 'v'; const mdurTs = isV ? this.vs.reduce((q, x) => q + x.dur, 0) : this.as.length * 1024; const mts = isV ? 90000 : this.a.sampleRate;
       const tkhd = full('tkhd', 0, 7, u32(0), u32(0), u32(id), u32(0), u32(isV ? vdurMs : adurMs), u32(0), u32(0), u16(0), u16(0), u16(isV ? 0 : 0x100), u16(0), matrix(), u32(isV ? this.v.width << 16 : 0), u32(isV ? this.v.height << 16 : 0));
       const mdhd = full('mdhd', 0, 0, u32(0), u32(0), u32(mts), u32(mdurTs), u16(0x55c4), u16(0));
-      const hdlr = full('hdlr', 0, 0, u32(0), str4(isV ? 'vide' : 'soun'), u32(0), u32(0), u32(0), [...str4(isV ? 'KopeVideo' : 'KopeAudio'), 0]);
+      const hdlr = full('hdlr', 0, 0, u32(0), str4(isV ? 'vide' : 'soun'), u32(0), u32(0), u32(0), [...str4(isV ? 'FiheraVideo' : 'FiheraAudio'), 0]);
       const dinf = box('dinf', full('dref', 0, 0, u32(1), full('url ', 0, 1)));
       const mhd = isV ? full('vmhd', 0, 1, u16(0), u16(0), u16(0), u16(0)) : full('smhd', 0, 0, u16(0), u16(0));
       return box('trak', tkhd, box('mdia', mdhd, hdlr, box('minf', mhd, dinf, this._stbl(kind, isV ? voff : aoff))));
@@ -78,7 +78,7 @@ export class WebmMuxer {
   finish() {
     const last = this.frames[this.frames.length - 1]; const duration = last ? last.t + 1000 / this.fps : 0;
     const ebml = el(0x1a45dfa3, el(0x4286, uint(1)), el(0x42f7, uint(1)), el(0x42f2, uint(4)), el(0x42f3, uint(8)), el(0x4282, [...str4('webm')]), el(0x4287, uint(4)), el(0x4285, uint(2)));
-    const info = el(0x1549a966, el(0x2ad7b1, uint(1000000)), el(0x4489, f64(duration)), el(0x4d80, [...str4('KOPE STUDIO')]), el(0x5741, [...str4('KOPE STUDIO')]));
+    const info = el(0x1549a966, el(0x2ad7b1, uint(1000000)), el(0x4489, f64(duration)), el(0x4d80, [...str4('FIHERA STUDIO')]), el(0x5741, [...str4('FIHERA STUDIO')]));
     const tracks = el(0x1654ae6b, el(0xae, el(0xd7, uint(1)), el(0x73c5, uint(1)), el(0x83, uint(1)), el(0x86, [...str4(this.codec)]), el(0xe0, el(0xb0, uint(this.w)), el(0xba, uint(this.h)))));
     const clusters = []; let i = 0;
     while (i < this.frames.length) {

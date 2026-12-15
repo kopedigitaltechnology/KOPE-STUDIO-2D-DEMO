@@ -5,7 +5,7 @@
 import { h } from '../core/util.js';
 import { QUALITY, QUALITY_ORDER, RES_PRESETS, normalizeRender, planRender, resLong } from '../engine/renderq.js';
 
-export const ENGINES = [['auto', 'Otomatis (disarankan)'], ['canvas', 'Kanvas peramban (cepat)'], ['soft', 'KOPE Soft — rasterizer buatan sendiri']];
+export const ENGINES = [['auto', 'Otomatis (disarankan)'], ['canvas', 'Kanvas peramban (cepat)'], ['soft', 'FIHERA Soft — rasterizer buatan sendiri']];
 const ACC = { float: 'akumulasi float 32-bit', canvas: 'akumulasi 8-bit', none: 'tanpa akumulasi' };
 
 /**

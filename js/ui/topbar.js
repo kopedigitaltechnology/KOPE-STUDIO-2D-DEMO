@@ -17,7 +17,7 @@ export function goWorkspace(key) {
 
 export function initTopbar(el) {
   el.replaceChildren();
-  const logo = h('div', { class: 'logo', tip: 'KOPE STUDIO 2D' }, h('b', {}, 'KOPE'), h('span', {}, 'STUDIO'));
+  const logo = h('div', { class: 'logo', tip: 'FIHERA STUDIO 2D' }, h('img', { class: 'logo-img', src: 'css/img/fihera-logo-48.png', alt: '', width: 22, height: 22, draggable: false }), h('b', {}, 'FIHERA'), h('span', {}, 'STUDIO'));
   const menus = h('nav', { class: 'menus' });
   const defs = menuDefs(); let openName = null;
   const openMenu = (name, btn) => { const r = btn.getBoundingClientRect(); openName = name; for (const b of menus.children) b.classList.toggle('on', b === btn); contextMenu(r.left, r.bottom + 2, defs[name](), () => { openName = null; for (const b of menus.children) b.classList.remove('on'); }); };
@@ -37,7 +37,7 @@ export function initTopbar(el) {
   const gearB = h('button', { class: 'ibtn', type: 'button', 'data-act': 'settings', tip: 'Pengaturan', 'aria-label': 'Pengaturan', onclick: () => bus.emit('settings:open') }, icon('gear', 17));
   el.append(homeB, logo, burger, menus, pname, h('div', { class: 'spacer' }), ws, h('div', { class: 'spacer' }), modeSeg, undoB, redoB, dockB('left', 'Dock kiri'), dockB('bottom', 'Dock bawah (timeline)'), dockB('right', 'Dock kanan'), saveB, expB, helpB, gearB, fsB);
   const sync = () => {
-    pname.textContent = App.project.meta.name; document.title = `${App.dirty ? '• ' : ''}${App.project.meta.name} — KOPE STUDIO`;
+    pname.textContent = App.project.meta.name; document.title = `${App.dirty ? '• ' : ''}${App.project.meta.name} — FIHERA STUDIO`;
     for (const b of ws.children) b.classList.toggle('on', b.dataset.ws === (window.__kopeWs || ''));
     for (const b of modeSeg.querySelectorAll('button')) b.classList.toggle('on', (b.dataset.m === 'setup') === (App.rigMode === 'setup'));
     undoB.disabled = !canUndo(); redoB.disabled = !canRedo(); undoB.title = canUndo() ? 'Urungkan: ' + (historyLabels().undo || '') : 'Urungkan'; redoB.title = canRedo() ? 'Ulangi: ' + (historyLabels().redo || '') : 'Ulangi';

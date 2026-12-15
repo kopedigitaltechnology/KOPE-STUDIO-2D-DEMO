@@ -132,7 +132,7 @@ export function shortcutsDialog(list) {
 }
 export function aboutDialog() {
   const li = (t) => h('li', {}, t);
-  dialog({ title: 'Tentang KOPE STUDIO 2D', width: 520, cls: 'tall', body: h('div', { class: 'about' },
+  dialog({ title: 'Tentang FIHERA STUDIO 2D', width: 520, cls: 'tall', body: h('div', { class: 'about' },
     h('p', {}, 'Studio animasi 2D berbasis web (HTML/CSS/JS murni, tanpa server, tanpa API berbayar). Fitur AI bersifat OPSIONAL dan berjalan lokal di perangkat (workspace Auto Rig → Model AI); semua fitur lain tidak memakai AI. Semua data tersimpan lokal di IndexedDB perangkat Anda.'),
     h('h4', {}, 'Baru di 0.9.0'),
     h('ul', {},

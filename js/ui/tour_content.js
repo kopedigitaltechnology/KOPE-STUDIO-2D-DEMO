@@ -51,7 +51,7 @@ export const LESSONS = [
   {
     id: 'mulai', t: '1. Mengenal tampilan', min: 2, goal: 'Tahu di mana semua bagian utama berada.',
     steps: [
-      { t: 'Selamat datang di KOPE STUDIO', x: 'Di sini Anda membuat animasi 2D dengan rigging: gambar karakter, pasang tulang, lalu gerakkan. Tur ini menyorot bagian aplikasi satu per satu. Tekan Lanjut untuk mulai; Anda bisa keluar kapan saja dan membukanya lagi dari Beranda.', wait: 'next' },
+      { t: 'Selamat datang di FIHERA STUDIO', x: 'Di sini Anda membuat animasi 2D dengan rigging: gambar karakter, pasang tulang, lalu gerakkan. Tur ini menyorot bagian aplikasi satu per satu. Tekan Lanjut untuk mulai; Anda bisa keluar kapan saja dan membukanya lagi dari Beranda.', wait: 'next' },
       { t: 'Projek tersimpan otomatis', x: 'Setiap projek langsung masuk ke daftar di Beranda sesuai namanya, dan perubahan Anda disimpan otomatis. Tombol Beranda ini membawa Anda kembali ke daftar projek, projek baru (ikon +), dan tutorial.', at: `${TB} [data-act="home"]`, wait: 'next' },
       { t: 'Tersimpan otomatis', x: 'Perubahan Anda tersimpan otomatis ke projek di Beranda; titik kecil di tombol Simpan menandakan ada yang belum tersimpan. Untuk mengganti nama projek, buka Beranda lalu ketuk ⋯ pada kartu projek → Ganti nama.', at: `${TB} [data-act="save"]`, wait: 'next' },
       { t: 'Workspace = ruang kerja', x: 'Tiap tab menata ulang panel untuk satu tahap pekerjaan: Gambar → Rig → Animasi → Komposisi → Audio. Auto Rig membuat rig otomatis dari gambar.', do: 'Perhatikan urutan tab dari kiri ke kanan.', at: `${TB} .wstabs`, wait: 'next' },

@@ -3,7 +3,7 @@
  * JUJUR soal status verifikasi: pada saat kode ini ditulis, lingkungan pengembangan TIDAK punya akses jaringan ke sumber-sumber di bawah, jadi
  *  - URL, ukuran, dan hash SHA-256 di sini BELUM diuji dengan unduhan nyata (verified:false). Aplikasi mencatat hash saat unduhan pertama (TOFU)
  *    dan menampilkannya agar Anda bisa mencocokkan dengan sumber resmi. Anda juga bisa memasukkan URL sendiri atau mengimpor berkas .onnx dari disk.
- *  - Bobot model TIDAK dibundel dalam proyek ini (hanya diunduh langsung dari sumbernya ke peramban Anda; tidak ada server perantara KOPE).
+ *  - Bobot model TIDAK dibundel dalam proyek ini (hanya diunduh langsung dari sumbernya ke peramban Anda; tidak ada server perantara FIHERA).
  */
 export const ORT_VERSION = '1.17.3';
 export const ORT_CDN = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VERSION}/dist/`;
@@ -56,5 +56,5 @@ export const MODEL_BY_ID = Object.fromEntries(MODEL_REGISTRY.map((m) => [m.id, m
 /** referensi yang diminta spesifikasi — status integrasi yang jujur */
 export const REFERENCE_APPS = [
   { name: 'Live2DIO', status: 'tidak ditemukan', note: 'Tidak ditemukan sumber publik yang dapat diverifikasi (repositori, lisensi, atau rilis) dengan nama ini. Tidak ada kode dari "Live2DIO" yang dipakai atau diklaim terintegrasi.' },
-  { name: 'Iki', status: 'konsep saja', note: 'Hanya konsepnya (rigging otomatis dari gambar, pemetaan layer ke bone, bobot otomatis) yang dijadikan acuan desain. Tidak ada kode Iki yang disalin atau dipanggil; seluruh mesin di sini ditulis ulang untuk KOPE Studio.' },
+  { name: 'Iki', status: 'konsep saja', note: 'Hanya konsepnya (rigging otomatis dari gambar, pemetaan layer ke bone, bobot otomatis) yang dijadikan acuan desain. Tidak ada kode Iki yang disalin atau dipanggil; seluruh mesin di sini ditulis ulang untuk FIHERA Studio.' },
 ];

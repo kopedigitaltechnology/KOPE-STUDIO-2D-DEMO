@@ -48,6 +48,7 @@ import { setMode as setRigMode } from './ui/tools_rig.js';
 import { prefGet } from './ui/widgets.js';
 import { Orient, initOrient } from './ui/orient.js';
 import { Theme, initTheme } from './ui/theme.js';
+import { showLogin } from './ui/login.js';
 initTheme(); // tema tampilan tersimpan diterapkan sebelum UI dibangun (tanpa kilatan tema bawaan)
 
 const $ = (id) => document.getElementById(id);
@@ -82,6 +83,7 @@ const backupDownload = async () => { await autosaveNow(); const b = await Projec
 async function boot() {
   if (await Sec.gate({ onSave: saveQuiet, onBackup: backupDownload })) return; // perangkat terblokir: layar blokir tampil, aplikasi tidak dijalankan
   initTooltips(); initOrient(); // lanskap otomatis + penuh layar (HP tegak → lapisan "putar ke lanskap")
+  await showLogin(); // FIHERA: login (MODE DEMO, akun lokal) SETIAP aplikasi dibuka — sebelum UI/autosave/Beranda apa pun berjalan (tidak ada jalan pintas)
   initTopbar($('topbar'));
   initToolbar($('toolbar'), $('toolopts'));
   initDocks($('dockroot'));

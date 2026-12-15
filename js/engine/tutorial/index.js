@@ -15,7 +15,7 @@ export function buildTutorialProject() {
   const p = newProject({ name: TUTORIAL_NAME, width: 1920, height: 1080, fps: 60, duration: 600 });
   const scenes = [sceneWalk(), sceneBike(), sceneTalk(), sceneHouse(), sceneRoom(), sceneRun(), sceneLook()].map((r) => r.scene);
   scenes.forEach((s, i) => { s.transition = i < scenes.length - 1 ? { type: 'fade', duration: 20 } : { type: 'none', duration: 12 }; });
-  p.scenes = scenes; p.activeScene = scenes[0].id; p.meta.author = 'KOPE STUDIO';
+  p.scenes = scenes; p.activeScene = scenes[0].id; p.meta.author = 'FIHERA STUDIO';
   return p;
 }
 

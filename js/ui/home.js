@@ -13,6 +13,7 @@ import { Tutorial, openGuide } from './tutorial.js';
 import * as Tour from './tour.js';
 import { Orient } from './orient.js';
 import { themePicker } from './theme.js';
+import { accountSections } from './account.js';
 import { homeSpec, MAX_FPS } from '../core/homespec.js';
 export { homeSpec, MAX_FPS };
 import { LESSONS, REF_LESSONS, PATH, lessonById, PRACTICE, isPractice, uniqueName } from './tour_content.js';
@@ -44,7 +45,8 @@ function devLink(cls = '') { return h('a', { class: 'home-dev ' + cls, href: DEV
 
 // ---------- privasi & kebijakan ----------
 const PRIVACY = [
-  ['Ringkas', 'KOPE STUDIO 2D berjalan sepenuhnya di peramban Anda. Tidak ada akun, tidak ada server aplikasi, tidak ada pelacak/analitik/iklan, tidak ada AI API, dan tidak ada pembuatan gambar oleh AI. Karya Anda tetap milik Anda.'],
+  ['Ringkas', 'FIHERA STUDIO 2D berjalan sepenuhnya di peramban Anda. Login saat ini hanya MODE DEMO: akun dibuat dan disimpan di perangkat ini saja (bukan server), tidak ada server aplikasi, tidak ada pelacak/analitik/iklan, tidak ada AI API, dan tidak ada pembuatan gambar oleh AI. Karya Anda tetap milik Anda.'],
+  ['Akun (mode demo)', 'Login saat ini hanya DEMO. Akun (nama lengkap, username, email bila dipakai, UID, foto profil, nomor HP yang ditautkan) disimpan di IndexedDB perangkat ini (basis data "kope-auth"); sandi tidak disimpan polos, hanya hasil hash PBKDF2 dengan garam acak. Tidak ada server akun: tidak ada yang dikirim ke mana pun, dan kode verifikasi nomor HP / 2 langkah TIDAK dikirim lewat SMS, melainkan ditampilkan di layar. Sesi hanya di memori, jadi login diminta setiap aplikasi dibuka. Tombol Google/Facebook/Microsoft belum tersambung. "Hapus semua data lokal" ikut menghapus akun demo. Siapa pun yang memakai peramban + perangkat ini dapat membaca penyimpanan lokalnya, jadi ini bukan pengganti keamanan akun sungguhan di server.'],
   ['Data yang disimpan di perangkat ini', 'Proyek, aset, riwayat versi, dan autosave disimpan di IndexedDB (format proyek .kopeproject). Preferensi tampilan (tata letak panel, mode tutorial, pilihan beranda) disimpan sebagai setelan kecil di penyimpanan lokal peramban dengan awalan "kope" (bukan isi proyek). Catatan keamanan lokal (status blokir bila perlindungan integritas terpicu) disimpan di basis data terpisah dan tidak ikut terhapus oleh "Hapus semua data lokal", agar fitur blokir tidak bisa dilewati begitu saja.'],
   ['Yang keluar dari perangkat', 'Proyek Anda tidak pernah diunggah. Satu-satunya koneksi keluar yang diizinkan kebijakan keamanan (CSP) adalah ke daftar host tertentu untuk mengunduh runtime/model AI lokal yang OPSIONAL di Auto Rig (cdn.jsdelivr.net, github.com, *.githubusercontent.com, huggingface.co, *.hf.co). Unduhan hanya terjadi bila Anda menekan tombol Unduh di panel Model AI; setelah terpasang, model berjalan offline di perangkat.'],
   ['Tautan keluar', `Tautan "Pengembang" (${DEV_NAME}) hanya membuka situs pengembang di tab baru, seperti tautan biasa. Aplikasi tidak mengirim data apa pun ke sana. Situs itu memiliki kebijakannya sendiri.`],
@@ -54,7 +56,7 @@ const PRIVACY = [
   ['Perubahan & pengembang', `Perubahan kebijakan dicatat di CHANGELOG. Teks ini ringkasan teknis perilaku aplikasi, bukan nasihat hukum. Pengembang: ${DEV_NAME}.`],
 ];
 export function privacyDialog() {
-  const body = h('div', { class: 'policy' }, PRIVACY.map(([t, p]) => h('section', {}, h('h5', {}, t), h('p', {}, p))), h('p', { class: 'policy-dev' }, 'Pengembang web: ', devLink()), h('small', {}, `KOPE STUDIO 2D v${APP_VERSION}`));
+  const body = h('div', { class: 'policy' }, PRIVACY.map(([t, p]) => h('section', {}, h('h5', {}, t), h('p', {}, p))), h('p', { class: 'policy-dev' }, 'Pengembang web: ', devLink()), h('small', {}, `FIHERA STUDIO 2D v${APP_VERSION}`));
   return dialog({ title: 'Privasi & kebijakan', width: 620, cls: 'tall', body, buttons: [{ label: 'Tutup', primary: true }] });
 }
 
@@ -67,6 +69,7 @@ export function appSettingsDialog() {
   guardChk.addEventListener('change', () => Orient.setGuard(guardChk.checked)); autoChk.addEventListener('change', () => Orient.setAuto(autoChk.checked));
   const seen = h('small', {}, `${Tutorial.seenCount()} panduan sudah dibaca`);
   const body = h('div', { class: 'settings' },
+    accountSections(), // FIHERA: foto profil · nama/UID/username · keamanan (nomor HP, 2 langkah) · keluar (MODE DEMO)
     sec('Tutorial', row('Tampilan panduan', Tutorial.modeSelect()), row('Riwayat', h('button', { class: 'btn sm', type: 'button', onclick: () => { Tutorial.resetSeen(); seen.textContent = '0 panduan sudah dibaca'; toast('Semua panduan akan tampil lagi'); } }, 'Tampilkan ulang semua panduan'), seen), row('Tutorial berlangkah', h('button', { class: 'btn sm', type: 'button', 'data-act': 'tours', onclick: () => toursDialog() }, 'Buka daftar pelajaran')), row('Panduan', h('button', { class: 'btn sm', type: 'button', onclick: () => openGuide() }, 'Buka daftar panduan fitur'))),
     sec('Beranda', row('Saat aplikasi dibuka', h('label', { class: 'chk' }, homeChk, 'Tampilkan beranda'))),
     sec('Tema tampilan', themePicker(), h('small', {}, 'Tema berlaku seketika di seluruh aplikasi dan tersimpan di perangkat ini.')),
@@ -75,7 +78,7 @@ export function appSettingsDialog() {
       h('small', {}, 'Peramban hanya mengizinkan layar penuh dan kunci orientasi setelah Anda menyentuh layar. Bila layar tidak berputar, matikan "Kunci rotasi" di pengaturan cepat perangkat. iPhone/iPad tidak mengizinkan kunci orientasi; cukup putar perangkat.')),
     sec('Privasi & data', row('Kebijakan', h('button', { class: 'btn sm', type: 'button', onclick: () => privacyDialog() }, 'Privasi & kebijakan')), row('Data lokal', h('button', { class: 'btn sm danger', type: 'button', onclick: () => cfg.run('help.wipe') }, 'Hapus semua data lokal…'))),
     sec('Aplikasi', row('Bantuan', h('button', { class: 'btn sm', type: 'button', onclick: () => cfg.run('help.keys') }, 'Pintasan keyboard'), h('button', { class: 'btn sm', type: 'button', onclick: () => cfg.run('help.about') }, 'Tentang'), h('button', { class: 'btn sm', type: 'button', onclick: () => cfg.run('help.diag') }, 'Diagnostik'))),
-    sec('Pengembang', h('p', { class: 'msg' }, 'Web pengembang: ', devLink()), h('small', {}, `KOPE STUDIO 2D v${APP_VERSION}`)));
+    sec('Pengembang', h('p', { class: 'msg' }, 'Web pengembang: ', devLink()), h('small', {}, `FIHERA STUDIO 2D v${APP_VERSION}`)));
   return dialog({ title: 'Pengaturan', width: 560, cls: 'tall', tut: 'dlg:homeset', body, buttons: [{ label: 'Selesai', primary: true }] });
 }
 
@@ -243,7 +246,7 @@ export function toursDialog() {
 }
 function welcome() {
   prefSet('onboard.seen', true);
-  dialog({ title: 'Selamat datang di KOPE STUDIO 2D', width: 460, cls: 'welcome', body: h('div', { class: 'welcome-body' },
+  dialog({ title: 'Selamat datang di FIHERA STUDIO 2D', width: 460, cls: 'welcome', body: h('div', { class: 'welcome-body' },
     h('p', {}, 'Mulai dari tutorial singkat: Anda dituntun klik demi klik membuat animasi pertama — memasukkan gambar, menggambar, rigging, menggerakkan karakter, keyframe, auto rig, sampai ekspor.'),
     h('p', { class: 'msg' }, `${PATH.length} pelajaran pendek. Bisa dilewati, diulang, dan dilanjutkan kapan saja dari Beranda.`)),
   buttons: [{ label: 'Nanti saja' }, { label: 'Mulai tutorial', primary: true, onClick: () => { startLesson(PATH[0]); } }] });
@@ -318,7 +321,7 @@ function build() {
     h('p', {}, 'Contoh animasi rigging siap bongkar: berjalan ke kanan dan kiri, lari, naik dan turun sepeda (roda berputar), bicara dengan NPC, mengambil dan memegang barang, serta animasi di rumah: buka pintu dan tidur.'), h('div', { class: 'tags' }, ['Walk cycle', 'Run cycle', 'Sepeda', 'IK kaki', 'Dialog', 'Pintu', 'Kamera & parallax'].map((t) => h('span', {}, t))), tutBtn));
   const back = h('button', { type: 'button', class: 'btn sm back', 'data-act': 'back', tip: 'Kembali ke projek yang sedang dibuka', 'aria-label': 'Kembali ke projek', onclick: () => close() }, icon('left', 14), 'Kembali');
   back.hidden = !entered;
-  const top = h('header', { class: 'home-top' }, h('div', { class: 'logo' }, h('b', {}, 'KOPE'), h('span', {}, 'STUDIO 2D')), h('small', { class: 'home-ver' }, 'v' + APP_VERSION), h('div', { class: 'spacer' }), back,
+  const top = h('header', { class: 'home-top' }, h('div', { class: 'logo' }, h('img', { class: 'logo-img', src: 'css/img/fihera-logo-48.png', alt: '', width: 26, height: 26, draggable: false }), h('b', {}, 'FIHERA'), h('span', {}, 'STUDIO 2D')), h('small', { class: 'home-ver' }, 'v' + APP_VERSION), h('div', { class: 'spacer' }), back,
     h('button', { type: 'button', class: 'btn sm', 'data-act': 'guide', onclick: () => openGuide() }, icon('book', 14), h('span', { class: 'lbl' }, 'Panduan')),
     h('button', { type: 'button', class: 'ibtn gear', 'data-act': 'settings', tip: 'Pengaturan', 'aria-label': 'Pengaturan', onclick: () => appSettingsDialog() }, icon('gear', 20)));
   const FEATS = ['Render hingga 4K', 'HD · HDR · Smooth', 'Auto Rig + 5 gaya seni', 'Impor gambar sendiri', 'IK/FK & Graph editor', 'Ekspor MP4 · WebM · GIF', 'Offline & privat'];
@@ -342,7 +345,7 @@ function build() {
     h('button', { type: 'button', class: 'link', onclick: () => openGuide() }, icon('book', 14), 'Panduan fitur'), h('button', { type: 'button', class: 'link', onclick: () => cfg.run('help.about') }, icon('info', 14), 'Tentang'),
     h('div', { class: 'spacer' }), h('span', { class: 'dev' }, icon('code', 14), 'Pengembang web: ', devLink()));
   const sections = h('div', { class: 'home-sections' }, learn, mine, sample);
-  const root = h('div', { id: 'home', class: 'home', role: 'main', 'aria-label': 'Beranda KOPE STUDIO 2D' }, top, h('div', { class: 'home-scroll' }, banner, hero, sections), foot);
+  const root = h('div', { id: 'home', class: 'home', role: 'main', 'aria-label': 'Beranda FIHERA STUDIO 2D' }, top, h('div', { class: 'home-scroll' }, banner, hero, sections), foot);
   root._refresh = async () => {
     back.hidden = !entered;
     const n = await fillProjects(gridEl);

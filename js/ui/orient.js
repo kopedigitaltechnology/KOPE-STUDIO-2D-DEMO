@@ -53,7 +53,7 @@ function build() {
   const skip = h('button', { type: 'button', class: 'link og-skip', 'data-act': 'orient-skip', onclick: () => { dismissed = true; update(); } }, 'Lanjut di potret (tidak disarankan)');
   el = h('div', { id: 'orient-guard', class: 'orient-guard', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': 'Putar ke lanskap', hidden: true },
     h('div', { class: 'og-card' }, h('div', { class: 'og-phone', 'aria-hidden': 'true' }, h('i', {})), h('h2', {}, 'Putar layar ke lanskap'),
-      h('p', {}, 'KOPE STUDIO 2D dirancang untuk layar lebar supaya kanvas, timeline, dan panel tidak terpotong. Putar perangkat Anda ke samping.'),
+      h('p', {}, 'FIHERA STUDIO 2D dirancang untuk layar lebar supaya kanvas, timeline, dan panel tidak terpotong. Putar perangkat Anda ke samping.'),
       btnFs, note, h('small', {}, 'Bila layar tidak berputar, matikan "Kunci rotasi" di pengaturan cepat perangkat.'), skip));
   document.body.append(el);
 }

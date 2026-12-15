@@ -12,7 +12,7 @@ export const VAR_KEYS = ['bg0', 'bg1', 'bg2', 'bg3', 'bg4', 'line', 'line2', 'te
 
 export const THEMES = {
   gelap: {
-    id: 'gelap', label: 'Midnight (bawaan)', note: 'Biru tua profesional — tampilan asli KOPE STUDIO.', meta: '#0b111d', swatch: ['#0a0f1a', '#151f33', '#5b8cff', '#86a8ff'],
+    id: 'gelap', label: 'Midnight (bawaan)', note: 'Biru tua profesional — tampilan asli FIHERA STUDIO.', meta: '#0b111d', swatch: ['#0a0f1a', '#151f33', '#5b8cff', '#86a8ff'],
     vars: { bg0: '#0a0f1a', bg1: '#101828', bg2: '#151f33', bg3: '#1c2a45', bg4: '#243456', line: '#263556', line2: '#33466f', text: '#e6ecf8', dim: '#8fa0c4', dim2: '#6b7c9f', accent: '#5b8cff', accent2: '#86a8ff', 'accent-bg': 'rgba(91, 140, 255, .22)', 'on-accent': '#ffffff', danger: '#ff5470', ok: '#34d399', warn: '#ffb020' },
     canvas: { bg: '#0e1420', gridLine: '#162036', gridZero: '#2d3b5c', muted: '#7d8aa8', rowHead: '#18213a', rowHeadSel: '#1f2c46', rowDark: '#101828', rowA: '#0f1626', rowB: '#0d1320', hold: '#3a4a6a', ruler: '#141c30', rulerLine: '#2a3652', tick: '#8fa0c4', accent: '#5b8cff', boxFill: 'rgba(80,140,255,.18)', rangeFill: 'rgba(80,160,255,.22)', nameCol: '#121a2c', rowSep: '#1a2338' },
   },

@@ -192,7 +192,7 @@ export const discardAutosave = () => DB.del('autosave', 'current');
 // ---------- format berkas .kopeproject ----------
 export async function exportProjectBlob() {
   const p = App.project; const z = new ZipWriter();
-  await z.add('meta.json', JSON.stringify({ format: 'kopeproject', version: FORMAT_VERSION, app: 'KOPE STUDIO', exported: Date.now() }));
+  await z.add('meta.json', JSON.stringify({ format: 'kopeproject', version: FORMAT_VERSION, app: 'FIHERA STUDIO', exported: Date.now() }));
   await z.add('project.json', JSON.stringify(p));
   for (const id in p.assets) { const rec = Assets.get(id); if (rec) await z.add(`assets/${id}`, rec.blob); }
   for (const l of rasterLayers(p)) { const b = await rasterBlob(l.id); if (b) await z.add(`rasters/${l.id}.png`, b); }

@@ -24,7 +24,7 @@ export function featureSupport() {
 /** @param {object} project proyek aktif (opsional) @returns {Promise<string>} teks laporan siap salin */
 export async function diagnosticsText(project = null) {
   const n = globalThis.navigator || {}; const L = [];
-  L.push(`KOPE STUDIO 2D v${APP_VERSION} (build ${BUILD.hardened ? 'diperketat' : 'dev'}, ${BUILD.commit}, ${BUILD.date})`);
+  L.push(`FIHERA STUDIO 2D v${APP_VERSION} (build ${BUILD.hardened ? 'diperketat' : 'dev'}, ${BUILD.commit}, ${BUILD.date})`);
   L.push(`Waktu: ${new Date().toISOString()}`);
   try { L.push(...securityLines()); } catch { /* modul keamanan belum siap */ }
   L.push(`Peramban: ${n.userAgent || '?'}`);
