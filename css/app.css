@@ -398,7 +398,7 @@ body.tour-on #toasts { bottom: auto; top: 58px; }
 .lgn, .lgn * { box-sizing: border-box; }
 .lgn.out { opacity: 0; transition: opacity .3s; }
 .lg-bg, .lg-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; } .lg-bg svg { width: 100%; height: 100%; display: block; }
-.lg-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; user-select: none; -webkit-user-select: none; transition: transform .2s ease-out; } .lg-stage > * { position: absolute; } .lgn svg { overflow: visible; }
+.lg-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; user-select: none; -webkit-user-select: none; } .lg-stage > * { position: absolute; } .lgn svg { overflow: visible; }
 :where(.lgn) :is(h1, h2, p) { margin: 0; } :where(.lgn) button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; transition: filter .2s, transform .15s, box-shadow .2s; } .lgn button:hover:not(:disabled) { filter: brightness(1.15); } .lgn button:active:not(:disabled) { transform: scale(.97); } .lgn button:disabled { opacity: .55; cursor: not-allowed; }
 .lgn :focus-visible { outline: 3px solid #e0b0ff; outline-offset: 1px; }
 .lg-hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }

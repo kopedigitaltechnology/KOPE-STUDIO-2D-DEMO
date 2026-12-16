@@ -144,15 +144,24 @@ export async function showLogin({ auth = Auth, onShown, cancelable = false } = {
     const bottom = el.getBoundingClientRect().bottom - curDy;
     const dy = kbShift({ vvH: vv?.height ?? innerHeight, vvTop: vv?.offsetTop ?? 0, bottom }); if (dy !== curDy) { curDy = dy; apply(); }
   };
+  // Ukuran panggung dihitung ulang kecuali saat keyboard layar HP sedang terbuka (tinggi menyusut > 100 px dengan kolom isian terfokus).
+  // Tinggi yang BERTAMBAH (layar penuh masuk / keyboard menutup) atau susut kecil (bilah sistem) selalu dihitung ulang.
+  const activeInput = () => { const a = document.activeElement; return a instanceof HTMLInputElement && root.contains(a); };
   const fit = (force) => {
     if (dead) return; const w = innerWidth, hh = innerHeight;
-    if (force !== true && coarse() && w === base.w && document.activeElement instanceof HTMLInputElement) { shift(); return; } // keyboard HP membuka: jangan hitung ulang skala
+    if (force !== true && coarse() && w === base.w && activeInput() && base.h - hh > 100) { shift(); return; } // keyboard HP terbuka: jangan hitung ulang skala
     base.w = w; base.h = hh; const S = pickStage(w, hh); curFit = stageFit(w, hh, S); curDy = 0;
     root.classList.toggle('cm', S === STAGE.compact); stage.style.width = S.w + 'px'; stage.style.height = S.h + 'px'; apply();
     root.dataset.scale = curFit.s.toFixed(3);
+    if (setKb() || activeInput()) shift();
   };
-  const onFocus = () => { setKb(); setTimeout(shift, 280); }, onBlur = () => setTimeout(() => { if (!(document.activeElement instanceof HTMLInputElement)) { setKb(); curDy = 0; apply(); } }, 120);
-  window.addEventListener('resize', fit); vv?.addEventListener('resize', fit); vv?.addEventListener('scroll', shift); root.addEventListener('focusin', onFocus); root.addEventListener('focusout', onBlur);
+  // Pemeriksaan ulang setelah keadaan tenang: peramban HP kadang tidak mengirim event saat keyboard ditutup (kolom isian tetap terfokus),
+  // sehingga tanpa ini panggung bisa tertinggal bergeser/terpotong. Dipanggil dari event, bukan dari fit() (tidak berulang).
+  let settleT = 0;
+  const settle = () => { clearTimeout(settleT); settleT = setTimeout(() => { if (dead) return; const kbUp = setKb(); if (!kbUp && (innerWidth !== base.w || (innerHeight !== base.h && !(activeInput() && base.h - innerHeight > 100)))) fit(true); else shift(); }, 380); };
+  const onResize = () => { fit(); settle(); };
+  const onFocus = () => { setKb(); setTimeout(shift, 280); settle(); }, onBlur = () => setTimeout(() => { if (!activeInput()) { setKb(); curDy = 0; apply(); settle(); } }, 120);
+  window.addEventListener('resize', onResize); vv?.addEventListener('resize', onResize); vv?.addEventListener('scroll', shift); root.addEventListener('focusin', onFocus); root.addEventListener('focusout', onBlur);
   const onOrient = () => setTimeout(() => fit(true), 150); window.addEventListener('orientationchange', onOrient);
 
   let duo = null, bub = null, parts = null, down = null;
@@ -162,7 +171,7 @@ export async function showLogin({ auth = Auth, onShown, cancelable = false } = {
 
   function destroy() {
     if (dead) return; dead = true; clearTimeout(lockT);
-    window.removeEventListener('resize', fit); vv?.removeEventListener('resize', fit); vv?.removeEventListener('scroll', shift); window.removeEventListener('orientationchange', onOrient);
+    window.removeEventListener('resize', onResize); vv?.removeEventListener('resize', onResize); clearTimeout(settleT); vv?.removeEventListener('scroll', shift); window.removeEventListener('orientationchange', onOrient);
     duo?.destroy(); bub?.destroy(); parts?.destroy(); root.remove();
   }
   let resolveFn; const done = new Promise((r) => { resolveFn = r; });
