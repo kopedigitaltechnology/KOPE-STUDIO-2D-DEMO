@@ -48,13 +48,15 @@ import { setMode as setRigMode } from './ui/tools_rig.js';
 import { prefGet } from './ui/widgets.js';
 import { Orient, initOrient } from './ui/orient.js';
 import { Theme, initTheme } from './ui/theme.js';
-import { showLogin } from './ui/login.js';
+import { showLogin, ensureLogin } from './ui/login.js';
+import { Auth } from './ui/session.js';
 initTheme(); // tema tampilan tersimpan diterapkan sebelum UI dibangun (tanpa kilatan tema bawaan)
 
 const $ = (id) => document.getElementById(id);
 
 /** impor berkas yang dijatuhkan / dibuka: dikenali dari ekstensi & tipe */
 export async function importFiles(files) {
+  if (!(await ensureLogin())) return; // tamu menjatuhkan berkas ke Beranda: login dulu (MODE DEMO)
   { const good = []; for (const f of files) { const v = await Sec.validateFile(f); if (v.ok) good.push(f); else toast(v.reason, 'err'); } files = good; if (!files.length) return; } // validasi: ekstensi, MIME, isi (magic bytes), ukuran
   if (layout.ws === 'autorig' && files.length === 1 && /\.(png|jpe?g|webp|psd)$/i.test(files[0].name)) { await ARCtx.importCharacter(files[0]); return; } // di workspace Auto Rig: jadikan sumber rig, bukan layer biasa
   const imgs = [], rest = [];
@@ -83,7 +85,10 @@ const backupDownload = async () => { await autosaveNow(); const b = await Projec
 async function boot() {
   if (await Sec.gate({ onSave: saveQuiet, onBackup: backupDownload })) return; // perangkat terblokir: layar blokir tampil, aplikasi tidak dijalankan
   initTooltips(); initOrient(); // lanskap otomatis + penuh layar (HP tegak → lapisan "putar ke lanskap")
-  await showLogin(); // FIHERA: login (MODE DEMO, akun lokal) SETIAP aplikasi dibuka — sebelum UI/autosave/Beranda apa pun berjalan (tidak ada jalan pintas)
+  // FIHERA: Beranda boleh dilihat tanpa login; login (MODE DEMO, akun lokal) diminta saat MASUK ke projek (lihat ensureLogin di home.js/commands.js).
+  // Bila Beranda dimatikan di Pengaturan, aplikasi langsung membuka editor — maka login diminta SEBELUM UI/autosave berjalan (tidak ada jalan pintas).
+  const showHome = prefGet('home.show', true) !== false;
+  if (!showHome) await showLogin();
   initTopbar($('topbar'));
   initToolbar($('toolbar'), $('toolopts'));
   initDocks($('dockroot'));
@@ -108,7 +113,6 @@ async function boot() {
   document.addEventListener('fullscreenchange', () => bus.emit('resize')); window.addEventListener('orientationchange', () => setTimeout(() => bus.emit('resize'), 250));
 
   // beranda (bawaan tampil) — pemulihan autosave ditangani beranda; bila beranda dimatikan di Pengaturan, pakai dialog konfirmasi seperti sebelumnya
-  const showHome = prefGet('home.show', true) !== false;
   if (!showHome) {
     try {
       const rec = await checkRecovery();
@@ -121,5 +125,5 @@ async function boot() {
   if (showHome) await Home.show(); else { Home.enter(); Tutorial.arm(true); if (!App.project.scenes[0].root.length) toast('Selamat datang! Buka ⌂ Beranda untuk projek baru atau tutorial, atau gambar langsung dengan tool Kuas (B).'); }
 }
 
-Object.assign(window.__kope, { ProjectMod, App, sc, bus, CMD, run, Tools, Engine, Render, Exporters, Layers, Rig, Mesh, Edit, Playback, Model, AppMod: App_, importFiles, setProject, setFrame, setTool, select, goWorkspace, layout, TL, GRAPH, ARCtx, ARStage, ARApply, Version: { APP_VERSION, BUILD }, Security: Sec, Home, Tutorial, Tour, Orient, Theme });
+Object.assign(window.__kope, { Auth, ProjectMod, App, sc, bus, CMD, run, Tools, Engine, Render, Exporters, Layers, Rig, Mesh, Edit, Playback, Model, AppMod: App_, importFiles, setProject, setFrame, setTool, select, goWorkspace, layout, TL, GRAPH, ARCtx, ARStage, ARApply, Version: { APP_VERSION, BUILD }, Security: Sec, Home, Tutorial, Tour, Orient, Theme });
 boot().catch((e) => { console.error(e); const b = $('boot'); if (b) { const c = document.createElement('div'); c.className = 'boot-card err'; const t = document.createElement('b'); t.textContent = 'Gagal memulai'; const m = document.createElement('span'); m.textContent = String(e.message || e); c.append(t, m); b.replaceChildren(c); } });

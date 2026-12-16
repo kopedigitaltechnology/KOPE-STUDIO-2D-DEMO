@@ -11,6 +11,7 @@ import { dialog, toast, confirmBox } from './widgets.js';
 import { icon } from './icons.js';
 import { validateFile } from '../security/validate.js';
 import { autosaveNow } from '../engine/project.js';
+import { ensureLogin } from './login.js';
 
 /** foto dipangkas persegi & diperkecil; dikodekan WebP (cadangan JPEG) ≤ batas ukuran. Mengembalikan data-URL. */
 export async function encodeAvatar(file) {
@@ -52,7 +53,7 @@ export function accountSections() {
   const refresh = async () => { try { user = await Auth.user(); } catch { user = null; } render(); };
   const sec = (t, key, ...kids) => h('section', { class: 'set-sec', 'data-acct': key }, h('h5', {}, t), ...kids);
   const row = (label, ...els) => h('div', { class: 'drow' }, h('label', {}, label), h('div', { class: 'dctl' }, ...els));
-  const btn = (label, key, fn, cls = '') => h('button', { class: 'btn sm ' + cls, type: 'button', 'data-acct': key, onclick: fn }, label);
+  const btn = (label, key, fn, cls = '', ic = null) => h('button', { class: 'btn sm ' + cls, type: 'button', 'data-acct': key, onclick: fn }, ic ? icon(ic, 14) : null, label);
   const msgEl = () => h('p', { class: 'acct-msg', role: 'status' });
   const say = (el, t, ok) => { el.textContent = t; el.className = 'acct-msg ' + (ok ? 'ok' : 'err'); };
 
@@ -67,32 +68,38 @@ export function accountSections() {
   const copyUid = async () => { try { await navigator.clipboard.writeText(user.uid); toast('UID disalin'); } catch { toast('Peramban menolak menyalin. Tekan lama kolom UID lalu salin.', 'err'); } };
 
   function render() {
-    if (!user) { root.replaceChildren(sec('Akun', 'none', h('p', { class: 'msg' }, 'Belum masuk.'))); return; }
+    if (!user) {
+      // tamu: Beranda boleh dilihat tanpa login; masuk/daftar diminta saat masuk ke projek — atau lewat tombol ini
+      root.replaceChildren(sec('Akun', 'guest', h('div', { class: 'acct-guest' }, h('span', { class: 'acct-guest-ic' }, icon('user', 26)),
+        h('div', { class: 'acct-guest-tx' }, h('b', {}, 'Belum masuk'), h('p', { class: 'msg' }, 'Masuk atau daftar (mode demo) untuk membuat dan membuka projek. Foto profil, nama, UID, dan keamanan akun muncul di sini setelah masuk.')),
+        btn('Masuk / Daftar', 'login', async () => { const u = await ensureLogin(); if (u) refresh(); }, 'primary', 'login'))));
+      return;
+    }
     const av = user.avatar ? h('img', { class: 'acct-av', src: user.avatar, alt: 'Foto profil', 'data-acct': 'avatar' }) : h('div', { class: 'acct-av ini', 'data-acct': 'avatar' }, initials(user.fullName));
     const fName = h('input', { type: 'text', class: 'wide', value: user.fullName, maxlength: AUTH_LIMITS.nameMax, autocomplete: 'name', 'data-acct': 'name' });
     const fUser = h('input', { type: 'text', class: 'wide', value: user.username, maxlength: AUTH_LIMITS.userMax, autocomplete: 'username', autocapitalize: 'none', 'data-acct': 'username' });
     const fUid = h('input', { type: 'text', class: 'wide mono', value: user.uid, readOnly: true, 'aria-label': 'UID', 'data-acct': 'uid' });
     const idMsg = msgEl(), secMsg = msgEl();
     root.replaceChildren(
-      sec('1 · Foto profil', 'photo', h('div', { class: 'acct-photo' }, av, h('div', { class: 'acct-btns' }, btn('Ganti foto…', 'avatar-pick', pickAvatar), user.avatar ? btn('Hapus foto', 'avatar-del', async () => { await Auth.setAvatar(null); toast('Foto dihapus'); refresh(); }) : null)), h('small', {}, 'PNG/JPEG/WebP; dipangkas persegi & diperkecil, disimpan hanya di perangkat ini.')),
+      sec('1 · Foto profil', 'photo', h('div', { class: 'acct-photo' }, av, h('div', { class: 'acct-btns' }, btn('Ganti foto…', 'avatar-pick', pickAvatar, '', 'camera'), user.avatar ? btn('Hapus foto', 'avatar-del', async () => { await Auth.setAvatar(null); toast('Foto dihapus'); refresh(); }, 'danger', 'trash') : null)), h('small', {}, 'PNG/JPEG/WebP; dipangkas persegi & diperkecil, disimpan hanya di perangkat ini.')),
       sec('2 · Nama lengkap, UID & username', 'identity',
-        row('Nama lengkap', fName, btn('Simpan', 'name-save', () => saveField('fullName', fName, idMsg))),
-        row('Username', fUser, btn('Simpan', 'username-save', () => saveField('username', fUser, idMsg))),
-        row('UID', fUid, btn('Salin', 'uid-copy', copyUid)),
-        user.email ? row('Email', h('span', { class: 'acct-val', 'data-acct': 'email' }, user.email)) : null,
+        row('Nama lengkap', fName, btn('Simpan', 'name-save', () => saveField('fullName', fName, idMsg), 'primary', 'check')),
+        row('Username', fUser, btn('Simpan', 'username-save', () => saveField('username', fUser, idMsg), 'primary', 'check')),
+        row('UID', fUid, btn('Salin', 'uid-copy', copyUid, '', 'copy')),
+        user.email ? row('Email', h('span', { class: 'acct-val plain', 'data-acct': 'email' }, user.email)) : null,
         idMsg, h('small', {}, 'UID dibuat otomatis dan tidak bisa diubah. Username: 3–24 karakter (huruf kecil, angka, titik, garis bawah).')),
       sec('3 · Keamanan', 'security',
-        row('Nomor telepon', h('span', { class: 'acct-val', 'data-acct': 'phone-state' }, user.phone ? maskPhone(user.phone) : 'Belum tertaut'),
-          user.phone ? btn('Lepas nomor', 'phone-unlink', async () => { const pw = await askPassword('Lepas nomor telepon', 'Masukkan sandi untuk melepas nomor. Verifikasi 2 langkah ikut dimatikan.'); if (pw === null) return; const r = await Auth.unlinkPhone(pw); if (!r.ok) { say(secMsg, r.message, false); return; } say(secMsg, 'Nomor dilepas.', true); refresh(); }, 'danger')
-            : btn('Tautkan nomor…', 'phone-link', () => codeDialog({ title: 'Tautkan nomor telepon', intro: 'Masukkan nomor HP Anda. (Mode demo: kode tampil di layar, tidak dikirim lewat SMS.)', withPhone: true, start: (p) => Auth.startLinkPhone(p), confirm: (c) => Auth.confirmLinkPhone(c), onDone: () => { toast('Nomor telepon tertaut (demo)'); refresh(); } }))),
+        row('Nomor telepon', h('span', { class: 'acct-val ' + (user.phone ? 'on' : ''), 'data-acct': 'phone-state' }, user.phone ? maskPhone(user.phone) : 'Belum tertaut'),
+          user.phone ? btn('Lepas nomor', 'phone-unlink', async () => { const pw = await askPassword('Lepas nomor telepon', 'Masukkan sandi untuk melepas nomor. Verifikasi 2 langkah ikut dimatikan.'); if (pw === null) return; const r = await Auth.unlinkPhone(pw); if (!r.ok) { say(secMsg, r.message, false); return; } say(secMsg, 'Nomor dilepas.', true); refresh(); }, 'danger', 'unlock')
+            : btn('Tautkan nomor…', 'phone-link', () => codeDialog({ title: 'Tautkan nomor telepon', intro: 'Masukkan nomor HP Anda. (Mode demo: kode tampil di layar, tidak dikirim lewat SMS.)', withPhone: true, start: (p) => Auth.startLinkPhone(p), confirm: (c) => Auth.confirmLinkPhone(c), onDone: () => { toast('Nomor telepon tertaut (demo)'); refresh(); } }), 'primary', 'phone')),
         row('Verifikasi 2 langkah', h('span', { class: 'acct-val ' + (user.twoFA ? 'on' : ''), 'data-acct': '2fa-state' }, user.twoFA ? 'Aktif' : 'Mati'),
-          user.twoFA ? btn('Matikan', '2fa-off', async () => { const pw = await askPassword('Matikan verifikasi 2 langkah', 'Masukkan sandi untuk mematikan verifikasi 2 langkah.'); if (pw === null) return; const r = await Auth.disable2fa(pw); if (!r.ok) { say(secMsg, r.message, false); return; } say(secMsg, 'Verifikasi 2 langkah dimatikan.', true); refresh(); }, 'danger')
-            : btn('Aktifkan', '2fa-on', () => { if (!user.phone) { say(secMsg, 'Tautkan nomor telepon dulu untuk memakai verifikasi 2 langkah.', false); return; } codeDialog({ title: 'Aktifkan verifikasi 2 langkah', intro: `Kode 6 digit akan diminta setiap login, dikirim ke ${maskPhone(user.phone)}. (Mode demo: kode tampil di layar.)`, withPhone: false, start: () => Auth.start2fa(), confirm: (c) => Auth.confirm2fa(c), onDone: () => { toast('Verifikasi 2 langkah aktif (demo)'); refresh(); } }); })),
+          user.twoFA ? btn('Matikan', '2fa-off', async () => { const pw = await askPassword('Matikan verifikasi 2 langkah', 'Masukkan sandi untuk mematikan verifikasi 2 langkah.'); if (pw === null) return; const r = await Auth.disable2fa(pw); if (!r.ok) { say(secMsg, r.message, false); return; } say(secMsg, 'Verifikasi 2 langkah dimatikan.', true); refresh(); }, 'danger', 'unlock')
+            : btn('Aktifkan', '2fa-on', () => { if (!user.phone) { say(secMsg, 'Tautkan nomor telepon dulu untuk memakai verifikasi 2 langkah.', false); return; } codeDialog({ title: 'Aktifkan verifikasi 2 langkah', intro: `Kode 6 digit akan diminta setiap login, dikirim ke ${maskPhone(user.phone)}. (Mode demo: kode tampil di layar.)`, withPhone: false, start: () => Auth.start2fa(), confirm: (c) => Auth.confirm2fa(c), onDone: () => { toast('Verifikasi 2 langkah aktif (demo)'); refresh(); } }); }, 'primary', 'shield')),
         secMsg, h('small', {}, 'MODE DEMO: akun hanya ada di perangkat ini dan kode verifikasi tidak dikirim lewat SMS. Keamanan akun yang sebenarnya memerlukan server.')),
-      sec('Sesi', 'session', row('Masuk sebagai', h('span', { class: 'acct-val', 'data-acct': 'who' }, '@' + user.username), btn('Keluar', 'logout', async () => {
+      sec('Sesi', 'session', row('Masuk sebagai', h('span', { class: 'acct-val plain', 'data-acct': 'who' }, '@' + user.username), btn('Keluar', 'logout', async () => {
         if (!(await confirmBox('Keluar dari akun? Proyek tersimpan otomatis, lalu aplikasi dimuat ulang dan meminta login lagi.', 'Keluar', 'Keluar'))) return;
         try { await autosaveNow(); } catch { /* tetap keluar */ } Auth.logout(); location.reload();
-      }, 'danger'))));
+      }, 'danger', 'logout'))));
   }
   refresh();
   return root;

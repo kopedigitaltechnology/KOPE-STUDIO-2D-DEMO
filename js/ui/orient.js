@@ -17,12 +17,15 @@ import { isPortrait, needGuard } from '../core/orient_logic.js';
 export { isPortrait, needGuard };
 
 let cfg = { guard: true, auto: true }; let el = null, dismissed = false, started = false, btnFs = null;
+let userLeft = false; // pengguna sendiri keluar dari layar penuh (tombol/pintasan): jangan dipaksa masuk lagi
+export const setUserLeft = (v) => { userLeft = !!v; };
 const coarse = () => { try { return matchMedia('(pointer: coarse)').matches; } catch { return false; } };
 const vp = () => ({ w: Math.round(window.visualViewport?.width || innerWidth), h: Math.round(window.visualViewport?.height || innerHeight) });
 export const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
 
 /** masuk layar penuh lalu kunci lanskap. Mengembalikan {fs, locked, why}. Aman dipanggil dari gestur pengguna. */
 export async function enterLandscape() {
+  userLeft = false;
   const out = { fs: isFullscreen(), locked: false, why: '' };
   try {
     const root = document.documentElement;
@@ -32,7 +35,7 @@ export async function enterLandscape() {
   catch (e) { out.why = out.why || 'kunci orientasi ditolak: ' + (e?.name || e?.message || e); }
   update(); return out;
 }
-export function leaveFullscreen() { try { if (isFullscreen()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch { /* sudah keluar */ } try { screen.orientation?.unlock?.(); } catch { /* tidak didukung */ } }
+export function leaveFullscreen() { userLeft = true; try { if (isFullscreen()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch { /* sudah keluar */ } try { screen.orientation?.unlock?.(); } catch { /* tidak didukung */ } }
 
 function update() {
   const { w, h: hh } = vp(); const root = document.documentElement;
@@ -67,11 +70,17 @@ export function initOrient() {
   window.addEventListener('resize', on); window.addEventListener('orientationchange', () => setTimeout(on, 120)); window.visualViewport?.addEventListener('resize', on);
   try { matchMedia('(orientation: portrait)').addEventListener('change', on); } catch { /* peramban lama */ }
   document.addEventListener('fullscreenchange', on); document.addEventListener('webkitfullscreenchange', on);
-  // ketukan pertama di layar sentuh = gestur pengguna: masuk layar penuh + kunci lanskap (sekali per sesi tab)
-  let tried = false; const first = () => { if (tried || !cfg.auto || !coarse() || isFullscreen()) return; tried = true; enterLandscape().catch(() => {}); };
+  // ketukan di layar sentuh = gestur pengguna: masuk layar penuh + kunci lanskap. Bila layar penuh terlepas sendiri (gestur sistem, keyboard, berpindah aplikasi)
+  // ketukan berikutnya memasukkannya lagi — kecuali pengguna sendiri yang keluar, atau peramban menolak berulang kali.
+  let lastTry = 0, fails = 0;
+  const first = () => {
+    if (!cfg.auto || !coarse() || isFullscreen() || userLeft || fails >= 4) return;
+    const now = Date.now(); if (now - lastTry < 500) return; lastTry = now;
+    enterLandscape().then((r) => { if (r.fs) fails = 0; else fails++; }).catch(() => { fails++; });
+  };
   document.addEventListener('pointerup', first, { capture: true, passive: true });
 }
 export const setGuard = (v) => { cfg.guard = !!v; prefSet('orient.guard', !!v); dismissed = false; update(); };
 export const setAuto = (v) => { cfg.auto = !!v; prefSet('orient.auto', !!v); };
 export const getCfg = () => ({ ...cfg });
-export const Orient = { initOrient, enterLandscape, leaveFullscreen, isPortrait, needGuard, isFullscreen, setGuard, setAuto, getCfg, update };
+export const Orient = { initOrient, enterLandscape, leaveFullscreen, setUserLeft, isPortrait, needGuard, isFullscreen, setGuard, setAuto, getCfg, update };

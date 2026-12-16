@@ -1,5 +1,6 @@
 /**
- * FIHERA STUDIO - login.js : layar login (MODE DEMO) yang tampil SETIAP aplikasi dibuka, sebelum Beranda.
+ * FIHERA STUDIO - login.js : layar login (MODE DEMO). Beranda boleh dilihat tanpa login; login diminta saat pengguna MASUK ke projek
+ * (projek baru, buka projek, tutorial, impor, perintah editor) lewat ensureLogin(). Bila Beranda dimatikan di Pengaturan, login diminta saat aplikasi dibuka.
  * Desain mengikuti paket "fihera-studio-login" (logo, karakter duo, balon dialog, panel ungu). Dibangun murni lewat DOM (h()) — tanpa
  * innerHTML/CDN/gaya inline, sehingga lolos CSP + Trusted Types. Akun & sandi ditangani core/auth.js (lokal, PBKDF2, tanpa server).
  * Tombol Google/Facebook/Microsoft belum tersambung ke penyedia mana pun: menampilkan pemberitahuan jujur "segera hadir" (seperti desain asal).
@@ -21,11 +22,11 @@ const brand = (top) => h('div', { class: 'lg-brand' + (top ? ' lg-top' : '') }, 
   h('div', {}, h('span', { class: 'lg-word' }, 'FIHERA'), h('small', {}, 'Studio 2D')));
 
 /**
- * Tampilkan layar login. Mengembalikan Promise yang selesai (dengan data pengguna) setelah berhasil masuk/daftar.
- * Tidak ada jalan pintas: tanpa login, aplikasi tidak dimulai.
+ * Tampilkan layar login. Mengembalikan Promise yang selesai dengan data pengguna setelah berhasil masuk/daftar,
+ * atau dengan null bila `cancelable` dan pengguna menutupnya (tombol ✕ / Esc). Tidak ada jalan pintas.
  */
-export async function showLogin({ auth = Auth, onShown } = {}) {
-  let mode = 'in', busy = false, locked = false, lockT = 0, dead = false, curFit = { s: 1, x: 0, y: 0 }, curDy = 0, base = { w: 0 }, pend = null;
+export async function showLogin({ auth = Auth, onShown, cancelable = false } = {}) {
+  let mode = 'in', busy = false, locked = false, lockT = 0, dead = false, curFit = { s: 1, x: 0, y: 0 }, curDy = 0, base = { w: 0, h: 0 }, pend = null;
   let hasAcc = false; try { hasAcc = await auth.hasAccounts(); } catch { hasAcc = false; }
   mode = hasAcc ? 'in' : 'up';
 
@@ -74,7 +75,8 @@ export async function showLogin({ auth = Auth, onShown } = {}) {
     h('b', { class: 'lg-star', style: { left: '255px', top: '150px' } }), h('b', { class: 'lg-star', style: { left: '895px', top: '215px' } }), h('b', { class: 'lg-star', style: { left: '55px', top: '745px' } }),
     duoCv, bubble, brand(true),
     h('p', { class: 'lg-tagline' }, h('b', {}, 'Buat Animasi ', h('em', {}, '2D'), ' Impianmu!'), h('span', {}, 'Kreasi • Edit • Animasi • Tanpa Batas')), panel);
-  const root = h('div', { id: 'lg', class: 'lgn', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Masuk ke FIHERA STUDIO 2D', 'data-lg': 'screen' }, h('div', { class: 'lg-bg' }, studioBackground()), fx, stage);
+  const closeBtn = cancelable ? h('button', { type: 'button', class: 'lg-close', 'data-lg': 'close', 'aria-label': 'Tutup dan kembali ke Beranda', title: 'Kembali ke Beranda', onclick: () => cancel() }, icon('close', 26)) : null;
+  const root = h('div', { id: 'lg', class: 'lgn', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Masuk ke FIHERA STUDIO 2D', 'data-lg': 'screen' }, h('div', { class: 'lg-bg' }, studioBackground()), fx, stage, closeBtn);
 
   // ---- tab / jenis isian ----
   const setMode = (m) => {
@@ -127,7 +129,16 @@ export async function showLogin({ auth = Auth, onShown } = {}) {
   // ---- ukuran panggung (skala), keyboard layar, efek ----
   const vv = window.visualViewport;
   const apply = () => { stage.style.transform = `translate(${curFit.x}px, ${curFit.y + curDy}px) scale(${curFit.s})`; };
+  // Mode keyboard: di HP lanskap keyboard layar bisa menutupi ±80% tinggi layar. Panggung (dekorasi) dihentikan dan panel menjadi satu baris formulir
+  // yang dipasang tepat di area yang masih terlihat (visualViewport). Keluar dari kolom isian → kembali ke panggung semula.
+  const kbOn = () => { const a = document.activeElement; return !!(vv && coarse() && base.h - vv.height > 140 && a instanceof HTMLInputElement && root.contains(a)); };
+  const setKb = () => {
+    const on = kbOn(); root.classList.toggle('kb', on);
+    if (on) { root.style.setProperty('--kbt', (vv.offsetTop || 0) + 'px'); root.style.setProperty('--kbh', vv.height + 'px'); } else { root.style.removeProperty('--kbt'); root.style.removeProperty('--kbh'); }
+    return on;
+  };
   const shift = () => {
+    if (setKb()) { if (curDy) { curDy = 0; apply(); } return; }
     const el = document.activeElement;
     if (!(el instanceof HTMLInputElement) || !root.contains(el) || !coarse()) { if (curDy) { curDy = 0; apply(); } return; }
     const bottom = el.getBoundingClientRect().bottom - curDy;
@@ -136,11 +147,11 @@ export async function showLogin({ auth = Auth, onShown } = {}) {
   const fit = (force) => {
     if (dead) return; const w = innerWidth, hh = innerHeight;
     if (force !== true && coarse() && w === base.w && document.activeElement instanceof HTMLInputElement) { shift(); return; } // keyboard HP membuka: jangan hitung ulang skala
-    base.w = w; const S = pickStage(w, hh); curFit = stageFit(w, hh, S); curDy = 0;
+    base.w = w; base.h = hh; const S = pickStage(w, hh); curFit = stageFit(w, hh, S); curDy = 0;
     root.classList.toggle('cm', S === STAGE.compact); stage.style.width = S.w + 'px'; stage.style.height = S.h + 'px'; apply();
     root.dataset.scale = curFit.s.toFixed(3);
   };
-  const onFocus = () => setTimeout(shift, 280), onBlur = () => setTimeout(() => { if (!(document.activeElement instanceof HTMLInputElement)) { curDy = 0; apply(); } }, 120);
+  const onFocus = () => { setKb(); setTimeout(shift, 280); }, onBlur = () => setTimeout(() => { if (!(document.activeElement instanceof HTMLInputElement)) { setKb(); curDy = 0; apply(); } }, 120);
   window.addEventListener('resize', fit); vv?.addEventListener('resize', fit); vv?.addEventListener('scroll', shift); root.addEventListener('focusin', onFocus); root.addEventListener('focusout', onBlur);
   const onOrient = () => setTimeout(() => fit(true), 150); window.addEventListener('orientationchange', onOrient);
 
@@ -155,6 +166,8 @@ export async function showLogin({ auth = Auth, onShown } = {}) {
     duo?.destroy(); bub?.destroy(); parts?.destroy(); root.remove();
   }
   let resolveFn; const done = new Promise((r) => { resolveFn = r; });
+  const cancel = () => { if (dead || busy) return; destroy(); resolveFn(null); }; // ditutup pengguna: tidak ada sesi, aplikasi tetap di Beranda
+  if (cancelable) root.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); cancel(); } });
 
   document.body.append(root); setMode(mode); fit(true); lockTick();
   parts = startParticles(fx);
@@ -162,7 +175,18 @@ export async function showLogin({ auth = Auth, onShown } = {}) {
   bub = startBubble(bubble, SPEECH, duo);
   if (mode === 'up' && !hasAcc) say('Belum ada akun di perangkat ini. Buat akun dulu (mode demo).', 'info');
   if (!coarse()) fUser.focus();
-  root.__lg = { state: () => ({ mode, locked, dead, pending: !!pend, webgl: !!duo?.state.webgl, v2: root.classList.contains('v2on'), compact: root.classList.contains('cm'), scale: curFit.s, rafs: duo?.state.rafs || 0 }), destroy };
+  root.__lg = { state: () => ({ mode, locked, dead, pending: !!pend, webgl: !!duo?.state.webgl, v2: root.classList.contains('v2on'), compact: root.classList.contains('cm'), kb: root.classList.contains('kb'), scale: curFit.s, rafs: duo?.state.rafs || 0 }), destroy };
   onShown?.(root);
   return done;
+}
+
+let pendingLogin = null;
+/**
+ * Pastikan ada pengguna yang masuk. Sudah masuk → langsung mengembalikan data pengguna. Belum → tampilkan layar login yang bisa ditutup;
+ * mengembalikan data pengguna, atau null bila dibatalkan. Dipanggil dari Beranda/perintah sebelum masuk ke projek. Satu layar login saja pada satu waktu.
+ */
+export async function ensureLogin({ auth = Auth, cancelable = true } = {}) {
+  if (auth.isLoggedIn()) { try { return await auth.user(); } catch { return null; } }
+  if (!pendingLogin) pendingLogin = showLogin({ auth, cancelable }).finally(() => { pendingLogin = null; });
+  return pendingLogin;
 }

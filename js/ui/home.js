@@ -14,6 +14,8 @@ import * as Tour from './tour.js';
 import { Orient } from './orient.js';
 import { themePicker } from './theme.js';
 import { accountSections } from './account.js';
+import { ensureLogin } from './login.js';
+import { Auth } from './session.js';
 import { homeSpec, MAX_FPS } from '../core/homespec.js';
 export { homeSpec, MAX_FPS };
 import { LESSONS, REF_LESSONS, PATH, lessonById, PRACTICE, isPractice, uniqueName } from './tour_content.js';
@@ -40,6 +42,8 @@ let cfg = { run: () => {}, goWorkspace: () => {} };
 let el = null, entered = false, pendingRec = null;
 export const configure = (o) => { cfg = { ...cfg, ...o }; };
 export const isOpen = () => !!el?.classList.contains('show');
+/** Beranda boleh dilihat tanpa login; MASUK ke projek (baru/buka/tutorial/impor/pulihkan) meminta login dulu (MODE DEMO). false bila dibatalkan. */
+const gate = async () => !!(await ensureLogin());
 
 function devLink(cls = '') { return h('a', { class: 'home-dev ' + cls, href: DEV_URL, target: '_blank', rel: 'noopener noreferrer', tip: 'Membuka situs pengembang di tab baru' }, icon('globe', 14), DEV_NAME); }
 
@@ -70,16 +74,16 @@ export function appSettingsDialog() {
   const seen = h('small', {}, `${Tutorial.seenCount()} panduan sudah dibaca`);
   const body = h('div', { class: 'settings' },
     accountSections(), // FIHERA: foto profil · nama/UID/username · keamanan (nomor HP, 2 langkah) · keluar (MODE DEMO)
-    sec('Tutorial', row('Tampilan panduan', Tutorial.modeSelect()), row('Riwayat', h('button', { class: 'btn sm', type: 'button', onclick: () => { Tutorial.resetSeen(); seen.textContent = '0 panduan sudah dibaca'; toast('Semua panduan akan tampil lagi'); } }, 'Tampilkan ulang semua panduan'), seen), row('Tutorial berlangkah', h('button', { class: 'btn sm', type: 'button', 'data-act': 'tours', onclick: () => toursDialog() }, 'Buka daftar pelajaran')), row('Panduan', h('button', { class: 'btn sm', type: 'button', onclick: () => openGuide() }, 'Buka daftar panduan fitur'))),
+    sec('Tutorial', row('Tampilan panduan', Tutorial.modeSelect()), row('Riwayat', h('button', { class: 'btn sm', type: 'button', onclick: () => { Tutorial.resetSeen(); seen.textContent = '0 panduan sudah dibaca'; toast('Semua panduan akan tampil lagi'); } }, icon('refresh', 14), 'Tampilkan ulang semua panduan'), seen), row('Tutorial berlangkah', h('button', { class: 'btn sm', type: 'button', 'data-act': 'tours', onclick: () => toursDialog() }, icon('book', 14), 'Buka daftar pelajaran')), row('Panduan', h('button', { class: 'btn sm', type: 'button', onclick: () => openGuide() }, icon('book', 14), 'Buka daftar panduan fitur'))),
     sec('Beranda', row('Saat aplikasi dibuka', h('label', { class: 'chk' }, homeChk, 'Tampilkan beranda'))),
     sec('Tema tampilan', themePicker(), h('small', {}, 'Tema berlaku seketika di seluruh aplikasi dan tersimpan di perangkat ini.')),
     sec('Tampilan layar', row('Layar tegak', h('label', { class: 'chk' }, guardChk, 'Minta putar ke lanskap (HP/tablet)')), row('Ketukan pertama', h('label', { class: 'chk' }, autoChk, 'Layar penuh + kunci lanskap otomatis')),
-      row('Sekarang', h('button', { class: 'btn sm', type: 'button', 'data-act': 'orient-now', onclick: async () => { const r = await Orient.enterLandscape(); toast(r.locked ? 'Layar penuh + lanskap terkunci' : r.fs ? 'Layar penuh aktif. ' + (r.why || 'Putar perangkat ke samping.') : 'Tidak bisa: ' + (r.why || 'ditolak peramban')); } }, 'Layar penuh + lanskap'), h('button', { class: 'btn sm', type: 'button', onclick: () => Orient.leaveFullscreen() }, 'Keluar layar penuh')),
+      row('Sekarang', h('button', { class: 'btn sm', type: 'button', 'data-act': 'orient-now', onclick: async () => { const r = await Orient.enterLandscape(); toast(r.locked ? 'Layar penuh + lanskap terkunci' : r.fs ? 'Layar penuh aktif. ' + (r.why || 'Putar perangkat ke samping.') : 'Tidak bisa: ' + (r.why || 'ditolak peramban')); } }, icon('fullscreen', 14), 'Layar penuh + lanskap'), h('button', { class: 'btn sm', type: 'button', onclick: () => Orient.leaveFullscreen() }, icon('close', 14), 'Keluar layar penuh')),
       h('small', {}, 'Peramban hanya mengizinkan layar penuh dan kunci orientasi setelah Anda menyentuh layar. Bila layar tidak berputar, matikan "Kunci rotasi" di pengaturan cepat perangkat. iPhone/iPad tidak mengizinkan kunci orientasi; cukup putar perangkat.')),
-    sec('Privasi & data', row('Kebijakan', h('button', { class: 'btn sm', type: 'button', onclick: () => privacyDialog() }, 'Privasi & kebijakan')), row('Data lokal', h('button', { class: 'btn sm danger', type: 'button', onclick: () => cfg.run('help.wipe') }, 'Hapus semua data lokal…'))),
-    sec('Aplikasi', row('Bantuan', h('button', { class: 'btn sm', type: 'button', onclick: () => cfg.run('help.keys') }, 'Pintasan keyboard'), h('button', { class: 'btn sm', type: 'button', onclick: () => cfg.run('help.about') }, 'Tentang'), h('button', { class: 'btn sm', type: 'button', onclick: () => cfg.run('help.diag') }, 'Diagnostik'))),
+    sec('Privasi & data', row('Kebijakan', h('button', { class: 'btn sm', type: 'button', onclick: () => privacyDialog() }, icon('shield', 14), 'Privasi & kebijakan')), row('Data lokal', h('button', { class: 'btn sm danger', type: 'button', onclick: () => cfg.run('help.wipe') }, icon('trash', 14), 'Hapus semua data lokal…'))),
+    sec('Aplikasi', row('Bantuan', h('button', { class: 'btn sm', type: 'button', onclick: () => cfg.run('help.keys') }, icon('key', 14), 'Pintasan keyboard'), h('button', { class: 'btn sm', type: 'button', onclick: () => cfg.run('help.about') }, icon('info', 14), 'Tentang'), h('button', { class: 'btn sm', type: 'button', onclick: () => cfg.run('help.diag') }, icon('cpu', 14), 'Diagnostik'))),
     sec('Pengembang', h('p', { class: 'msg' }, 'Web pengembang: ', devLink()), h('small', {}, `FIHERA STUDIO 2D v${APP_VERSION}`)));
-  return dialog({ title: 'Pengaturan', width: 560, cls: 'tall', tut: 'dlg:homeset', body, buttons: [{ label: 'Selesai', primary: true }] });
+  return dialog({ title: 'Pengaturan', width: 560, cls: 'tall setdlg', tut: 'dlg:homeset', body, buttons: [{ label: 'Selesai', primary: true }] });
 }
 
 // ---------- beranda ----------
@@ -119,6 +123,7 @@ async function leaveOk() {
   return a === 'discard';
 }
 async function doRecover() {
+  if (!(await gate())) return;
   try { const p = await recoverAutosave(); pendingRec = null; if (p) { bus.emit('project:replaced'); close(); toast('Proyek dipulihkan dari autosave'); } else await alertBox('Autosave tidak bisa dibaca.', 'Gagal memulihkan'); }
   catch (e) { await alertBox(e.message || String(e), 'Gagal memulihkan'); }
 }
@@ -149,6 +154,7 @@ async function submitForm(dlg) {
   finally { creating = false; }
 }
 export function newProjectDialog() {
+  if (!Auth.isLoggedIn()) { ensureLogin().then((u) => { if (u) newProjectDialog(); }); return null; } // tamu: login dulu, lalu formulir tampil
   const root = h('div', { class: 'home-new' }); let dlg = null;
   buildForm(root, () => dlg);
   dlg = dialog({ title: 'Projek baru', width: 520, cls: 'tall', body: root, buttons: [] });
@@ -157,6 +163,7 @@ export function newProjectDialog() {
 }
 
 async function openTutorialProject(btn) {
+  if (!(await gate())) return;
   if (!(await leaveOk())) return;
   if (btn) { btn.disabled = true; btn.dataset.label = btn.textContent; btn.textContent = 'Menyiapkan…'; }
   try {
@@ -213,6 +220,7 @@ async function ensurePractice() {
 /** mulai pelajaran. Pelajaran jalur pemula memakai projek "Latihan Tutorial" (projek asli tidak berubah); tur referensi memakai projek yang terbuka. */
 export async function startLesson(id, from = 0) {
   const lesson = lessonById(id); if (!lesson) return false;
+  if (!(await gate())) return false;
   if (PATH.includes(id) && !(await ensurePractice())) return false;
   if (isOpen()) close();
   return Tour.start(id, from);
@@ -254,20 +262,24 @@ function welcome() {
 
 // ---------- daftar projek ----------
 async function openCard(p) {
+  if (!(await gate())) return;
   if (entered && isListed() && App.project.id === p.id) { close(); return; } // projek yang sama: lanjutkan tanpa memuat ulang (riwayat undo tetap)
   if (!(await leaveOk())) return;
   try { await openProject(p.id); builtRef = null; close('animate'); toast('Projek dibuka: ' + p.name); } catch (e) { alertBox(e.message || String(e), 'Gagal membuka'); }
 }
 async function renameCard(p) {
+  if (!(await gate())) return;
   const n = await promptBox('Ganti nama projek', p.name, 'Nama baru:'); if (!n || !n.trim() || n.trim() === p.name) return;
   try { await renameProject(p.id, n); toast('Nama projek diganti'); } catch (e) { await alertBox(e.message || String(e), 'Gagal mengganti nama'); }
   refreshGrid();
 }
 async function duplicateCard(p) {
+  if (!(await gate())) return;
   try { if (App.project.id === p.id) await flushProject().catch(() => {}); const id = await duplicateProject(p.id); toast(id ? 'Projek digandakan' : 'Projek tidak ditemukan', id ? 'info' : 'err'); } catch (e) { await alertBox(e.message || String(e), 'Gagal menggandakan'); }
   refreshGrid();
 }
 async function deleteCard(p) {
+  if (!(await gate())) return;
   const open = entered && App.project.id === p.id;
   if (!(await confirmBox(`Hapus projek "${p.name}" beserta semua versinya?${open ? ' Projek ini sedang terbuka; editor akan dikosongkan.' : ''} Ini tidak bisa dibatalkan.`, 'Hapus projek', 'Hapus'))) return;
   try { await deleteProject(p.id); if (open) { newProjectFresh({}); bus.emit('project:replaced'); } } catch (e) { await alertBox(e.message || String(e), 'Gagal menghapus'); }
@@ -313,7 +325,7 @@ function build() {
     h('p', { class: 'lead' }, 'Tutorial langkah demi langkah langsung di aplikasi: bagian yang harus diklik disorot, caranya dijelaskan, dan lanjut otomatis begitu Anda mencobanya. Dari memasukkan gambar, menggambar, rigging, menggerakkan karakter, keyframe, sampai auto rig dan ekspor.'),
     h('button', { type: 'button', class: 'btn primary lg', 'data-act': 'learn', onclick: () => startLesson(act.id, act.from) }, icon('play', 16), act.label),
     h('details', { class: 'lessons-d' }, h('summary', {}, 'Semua pelajaran & tur alat/panel'), learnBody(startLesson, true)));
-  const importBtn = h('button', { type: 'button', class: 'btn sm', 'data-act': 'import', onclick: async () => { const f = (await pickFiles('.kopeproject,.zip,application/zip'))[0]; if (!f) return; if (!(await leaveOk())) return; try { await importProjectFile(f); builtRef = null; close('animate'); toast('Projek diimpor dan masuk ke daftar'); } catch (e) { alertBox(e.message || String(e), 'Gagal impor'); } } }, icon('upload', 14), 'Impor .kopeproject');
+  const importBtn = h('button', { type: 'button', class: 'btn sm', 'data-act': 'import', onclick: async () => { const f = (await pickFiles('.kopeproject,.zip,application/zip'))[0]; if (!f) return; if (!(await gate())) return; if (!(await leaveOk())) return; try { await importProjectFile(f); builtRef = null; close('animate'); toast('Projek diimpor dan masuk ke daftar'); } catch (e) { alertBox(e.message || String(e), 'Gagal impor'); } } }, icon('upload', 14), 'Impor .kopeproject');
   const mine = h('section', { class: 'home-mine', 'data-sec': 'mine' }, h('div', { class: 'hsec-head' }, h('h2', {}, 'Projek saya'), importBtn), gridEl);
   const thumb = h('div', { class: 'tut-thumb' + (st.tutThumb ? ' has' : '') }, st.tutThumb ? h('img', { src: st.tutThumb, alt: 'Cuplikan projek tutorial' }) : h('span', {}, '16:9'));
   const tutBtn = h('button', { type: 'button', class: 'btn primary', 'data-act': 'open-tutorial', onclick: (e) => openTutorialProject(e.currentTarget) }, icon('play', 15), 'Buka contoh');

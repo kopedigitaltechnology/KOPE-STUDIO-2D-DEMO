@@ -20,10 +20,16 @@ import { play, stop, toggle, seek, range } from './playback.js';
 import { selectionToLayer, rasterize, trimLayer } from './tools_basic.js';
 import { deleteSelectedBones, setMode, curArm } from './tools_rig.js';
 import { mergeLayers } from '../engine/partsops.js';
+import { ensureLogin } from './login.js';
+import { Orient } from './orient.js';
+import { Auth } from './session.js';
 
 export const CMD = {};
 const def = (id, label, run, o = {}) => { CMD[id] = { id, label, run, ...o }; };
-export const run = (id, ...a) => { const c = CMD[id]; if (!c) return; try { const r = c.run(...a); if (r && r.catch) r.catch((e) => { console.error(id, e); toast(`${c.label}: ${e.message}`, 'err'); }); return r; } catch (e) { console.error(id, e); toast(`${c.label}: ${e.message}`, 'err'); } };
+const GUEST_OK = /^(help|view)\./; // perintah yang boleh dijalankan tanpa login (bantuan, tampilan)
+export const run = (id, ...a) => { const c = CMD[id]; if (!c) return;
+  if (!GUEST_OK.test(id) && !Auth.isLoggedIn()) { ensureLogin().then((u) => { if (u) run(id, ...a); }); return; } // tamu: login dulu (MODE DEMO), lalu perintah dijalankan
+  try { const r = c.run(...a); if (r && r.catch) r.catch((e) => { console.error(id, e); toast(`${c.label}: ${e.message}`, 'err'); }); return r; } catch (e) { console.error(id, e); toast(`${c.label}: ${e.message}`, 'err'); } };
 const busy = async (msg, fn) => { toast(msg); try { return await fn(); } catch (e) { console.error(e); alertBox(e.message, 'Gagal'); } };
 
 // ---------- file ----------
@@ -138,8 +144,8 @@ def('help.wipe', 'Hapus semua data lokal (privasi)…', async () => {
 export async function toggleFullscreen() {
   const el = document.documentElement;
   try {
-    if (document.fullscreenElement || document.webkitFullscreenElement) { await (document.exitFullscreen || document.webkitExitFullscreen).call(document); try { screen.orientation?.unlock?.(); } catch { /* abaikan */ } return; }
-    const req = el.requestFullscreen || el.webkitRequestFullscreen; if (!req) throw new Error('Fullscreen API tidak tersedia');
+    if (document.fullscreenElement || document.webkitFullscreenElement) { Orient.setUserLeft(true); await (document.exitFullscreen || document.webkitExitFullscreen).call(document); try { screen.orientation?.unlock?.(); } catch { /* abaikan */ } return; }
+    Orient.setUserLeft(false); const req = el.requestFullscreen || el.webkitRequestFullscreen; if (!req) throw new Error('Fullscreen API tidak tersedia');
     await req.call(el); try { await screen.orientation?.lock?.('landscape'); } catch { /* tidak semua perangkat mengizinkan */ }
   } catch (e) { document.body.classList.toggle('pseudo-fs'); toast(document.body.classList.contains('pseudo-fs') ? 'Layar penuh native tidak tersedia — memakai mode tampilan penuh' : 'Mode tampilan penuh dimatikan'); bus.emit('resize'); }
 }
